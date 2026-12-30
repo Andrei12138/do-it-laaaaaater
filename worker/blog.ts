@@ -1,3 +1,4 @@
+import { mediaRefs } from './storage'
 import type {
   BlogAdjacentPost,
   BlogArchiveItem,
@@ -1447,42 +1448,37 @@ export async function cleanupCandidateBlogMediaIds(
     return { deletedCount: 0, freedBytes: 0 }
   }
 
-  const rowsToDelete: Row[] = []
-  for (const batch of chunkIds(unreferencedCandidates)) {
-    const ph = batch.map(() => '?').join(',')
-    const res = await env.DB.prepare(
-      `SELECT id, storage_key, thumb_key, size FROM blog_media WHERE user_id = ? AND id IN (${ph})`
-    )
-      .bind(ownerId, ...batch)
-      .all<Row>()
-    rowsToDelete.push(...res.results)
-  }
+  return deleteOrphans(env, ownerId, unreferencedCandidates)
+}
 
-  if (!rowsToDelete.length) {
-    return { deletedCount: 0, freedBytes: 0 }
-  }
-
-  const idsToDelete = rowsToDelete.map((r) => String(r.id))
-  const r2Keys: string[] = []
+async function deleteOrphans(env: Env, ownerId: string, ids: string[], skipped = new Set<string>()) {
+  let deletedCount = 0
   let freedBytes = 0
-  for (const row of rowsToDelete) {
-    freedBytes += Number(row.size || 0)
-    if (row.storage_key) r2Keys.push(String(row.storage_key))
-    if (row.thumb_key) r2Keys.push(String(row.thumb_key))
-  }
-
-  for (const batch of chunkIds(idsToDelete)) {
+  for (const batch of chunkIds(ids)) {
     const ph = batch.map(() => '?').join(',')
-    await env.DB.prepare(`DELETE FROM blog_media WHERE user_id = ? AND id IN (${ph})`)
-      .bind(ownerId, ...batch)
-      .run()
+    // 引用判断与删除在同一条语句内完成，只回收 RETURNING 返回的对象。
+    const { results } = await env.DB.prepare(`${mediaRefs}
+      DELETE FROM blog_media WHERE user_id = ? AND id IN (${ph})
+        AND id NOT IN (SELECT media_id FROM refs)
+      RETURNING id, storage_key, thumb_key, size`)
+      .bind(ownerId, ownerId, ...batch).all<Row>()
+    const removed = new Set(results.map(row => String(row.id)))
+    for (const id of batch) if (!removed.has(id)) skipped.add(id)
+    deletedCount += results.length
+    const keys: string[] = []
+    for (const row of results) {
+      freedBytes += Number(row.size)
+      if (row.storage_key) keys.push(String(row.storage_key))
+      if (row.thumb_key) keys.push(String(row.thumb_key))
+    }
+    if (keys.length) await deleteR2Keys(env, keys)
   }
-
-  await deleteR2Keys(env, r2Keys)
-  return { deletedCount: idsToDelete.length, freedBytes }
+  return { deletedCount, freedBytes }
 }
 
 export interface BlogMediaGcResult {
+  eligibleIds?: string[]
+  skippedReferencedIds: string[]
   deletedCount: number
   freedBytes: number
   legacyMemoDeletedCount: number
@@ -1492,48 +1488,32 @@ export interface BlogMediaGcResult {
 export async function runBlogMediaGc(
   env: Env,
   ownerId: string,
-  options?: { minAgeMs?: number; includeLegacyMemo?: boolean; dryRun?: boolean }
+  options?: { ids?: string[]; minAgeMs?: number; includeLegacyMemo?: boolean; dryRun?: boolean }
 ): Promise<BlogMediaGcResult> {
   const minAgeMs =
     options?.minAgeMs !== undefined ? Math.max(0, Number(options.minAgeMs) || 0) : DEFAULT_GC_MIN_AGE_MS
   const now = Date.now()
 
+  const selected = options?.ids
+  const skipped = new Set<string>()
   const [referenced, mediaRes] = await Promise.all([
     collectReferencedBlogMediaIds(env, ownerId),
-    env.DB.prepare('SELECT id, storage_key, thumb_key, size, created_at FROM blog_media WHERE user_id = ?')
-      .bind(ownerId)
-      .all<Row>()
+    env.DB.prepare(`${mediaRefs}
+      SELECT id, size, created_at, id IN (SELECT media_id FROM refs) linked
+      FROM blog_media WHERE user_id = ? AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))`)
+      .bind(ownerId, ownerId, selected ? JSON.stringify(selected) : null, JSON.stringify(selected ?? [])).all<Row>()
   ])
-
-  const orphans = mediaRes.results.filter((row) => {
-    const id = String(row.id || '')
-    if (!id || referenced.has(id)) return false
-    if (minAgeMs <= 0) return true
-    return Number(row.created_at || 0) <= now - minAgeMs
+  const orphans = mediaRes.results.filter(row => {
+    const id = String(row.id)
+    if (row.linked || referenced.has(id)) {
+      if (selected) skipped.add(id)
+      return false
+    }
+    return minAgeMs <= 0 || Number(row.created_at) <= now - minAgeMs
   })
-
-  let deletedCount = 0
-  let freedBytes = 0
-  if (orphans.length) {
-    const orphanIds = orphans.map((r) => String(r.id))
-    const r2Keys: string[] = []
-    for (const row of orphans) {
-      freedBytes += Number(row.size || 0)
-      if (row.storage_key) r2Keys.push(String(row.storage_key))
-      if (row.thumb_key) r2Keys.push(String(row.thumb_key))
-    }
-
-    if (!options?.dryRun) {
-      for (const batch of chunkIds(orphanIds)) {
-        const ph = batch.map(() => '?').join(',')
-        await env.DB.prepare(`DELETE FROM blog_media WHERE user_id = ? AND id IN (${ph})`)
-          .bind(ownerId, ...batch)
-          .run()
-      }
-      await deleteR2Keys(env, r2Keys)
-    }
-    deletedCount = orphanIds.length
-  }
+  const { deletedCount, freedBytes } = options?.dryRun
+    ? { deletedCount: orphans.length, freedBytes: orphans.reduce((sum, row) => sum + Number(row.size), 0) }
+    : await deleteOrphans(env, ownerId, orphans.map(row => String(row.id)), skipped)
 
   let legacyMemoDeletedCount = 0
   let legacyMemoFreedBytes = 0
@@ -1582,6 +1562,8 @@ export async function runBlogMediaGc(
   return {
     deletedCount,
     freedBytes,
+    ...(options?.dryRun && selected ? { eligibleIds: orphans.map(row => String(row.id)) } : {}),
+    skippedReferencedIds: [...skipped],
     legacyMemoDeletedCount,
     legacyMemoFreedBytes
   }
@@ -3061,9 +3043,18 @@ async function handleBlogApiInner(
   if (path === '/api/blog/media/gc' && method === 'POST') {
     const owner = requireOwner(auth)
     const body = await readJson(request)
-    const includeRecent = Boolean(body.includeRecent)
-    const includeLegacyMemo = Boolean(body.includeLegacyMemo)
+    for (const flag of ['includeRecent', 'includeLegacyMemo', 'dryRun']) {
+      if (flag in body && typeof body[flag] !== 'boolean') throw new ApiError(400, flag + ' 必须为布尔值')
+    }
+    const includeRecent = body.includeRecent === true
+    const includeLegacyMemo = body.includeLegacyMemo === true
+    const ids = body.ids
+    if (ids !== undefined && (!Array.isArray(ids) || ids.length > 5000 ||
+        ids.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)))) {
+      throw new ApiError(400, '请选择最多 5000 个有效媒体 ID')
+    }
     const stats = await runBlogMediaGc(env, owner.id, {
+      ids,
       minAgeMs: includeRecent ? 0 : DEFAULT_GC_MIN_AGE_MS,
       dryRun: body.dryRun === true,
       includeLegacyMemo

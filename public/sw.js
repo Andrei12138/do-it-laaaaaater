@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'do-it-laaaaaater-shell-'
-const CACHE_NAME = CACHE_PREFIX + '2026-12-30-vinyl-v16'
+const CACHE_NAME = CACHE_PREFIX + '2026-12-30-vinyl-v17'
 const APP_SHELL = [
   '/manifest.webmanifest',
   '/icons/app-icon-180.png',

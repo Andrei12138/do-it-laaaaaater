@@ -1,5 +1,5 @@
 import { AgentAccess } from './AgentAccess'
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { api, errorMessage, jsonRequest } from '../api'
 import { requestPwaInstall, usePwaInstall } from '../pwa'
 import type { AppPreferences, Category, ImageAsset } from '../types'
@@ -8,6 +8,8 @@ import { BackupManager } from './BackupManager'
 import { Modal } from './Modal'
 import { OfflineStatusContent } from './OfflineManager'
 import { showToast } from './Toast'
+
+const StoragePanel = lazy(() => import('./StoragePanel'))
 
 function publicAppOrigin() {
   const configuredUrl = (import.meta.env.VITE_PUBLIC_APP_URL || '').trim()
@@ -689,6 +691,7 @@ export function AccountManager({
           </div>
         </section>
 
+        <Suspense fallback="读取存储空间…"><StoragePanel /></Suspense>
         <section className="fig-card account-section offline-settings" aria-label="离线与缓存">
           <OfflineStatusContent onChanged={onChanged} />
         </section>

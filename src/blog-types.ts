@@ -129,7 +129,25 @@ export interface BlogBootstrap {
   railSummary?: BlogRailSummary
 }
 
+export interface StorageAsset {
+  id: string
+  scope: 'library' | 'blog' | 'memo'
+  kind: string
+  name: string
+  mimeType: string
+  size: number
+  createdAt: number
+  url: string | null
+  thumbUrl: string | null
+  sourceHint: string
+  refCount: number
+  orphan: boolean
+  refs: { sourceType: string; sourceId: string; visibility: string; label: string; path?: string }[]
+}
+
 export interface StorageUsageSnapshot {
+  breakdown: Record<string, { bytes: number; count: number }>
+  topAssets: StorageAsset[]
   libraryAssetsBytes: number
   blogMediaBytes: number
   memoAssetsBytes: number
@@ -141,6 +159,8 @@ export interface StorageUsageSnapshot {
 }
 
 export interface BlogMediaGcResult {
+  eligibleIds?: string[]
+  skippedReferencedIds: string[]
   deletedCount: number
   freedBytes: number
   legacyMemoDeletedCount: number

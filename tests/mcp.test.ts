@@ -121,7 +121,7 @@ it('协商无状态 HTTP，处理预检、通知、工具发现和协议错误',
   expect((await request('mcp', 'POST', { jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202)
   expect(await rpc('ping')).toEqual({})
   const { tools } = await rpc('tools/list')
-  expect(tools).toHaveLength(43)
+  expect(tools).toHaveLength(44)
   for (const tool of tools.filter((t: any) => t.name.includes('delete') || t.name === 'empty_trash')) {
     expect(tool.inputSchema.required).toContain('confirmed')
     expect(tool.description).toContain('confirmed: true')
@@ -253,4 +253,85 @@ it('内部异常只返回通用错误，客户端不能取得堆栈或查询内�
   const result = await invoke('list_categories')
   expect(result.isError).toBe(true)
   expect(JSON.stringify(result)).not.toMatch(/synthetic-test-marker|stack|SELECT|D1_ERROR/)
+})
+
+it('按互斥分组统计容量，按大小取前 20 项并追踪卡片、博文和配对歌词', async () => {
+  const card = await call('create_item', { kind: 'text', title: '原始卡片' })
+  db.prepare(`INSERT INTO assets(id,item_id,user_id,role,original_name,original_key,thumb_key,mime_type,size,created_at)
+    VALUES ('lib',?,'u','attachment','封面.png','lib','small','image/png',1024,9)`).run(card.id)
+  db.exec(`INSERT INTO memo_assets VALUES ('old','u','memo','image/png',512,10);
+    INSERT INTO memo_canvas(user_id,scene_json,updated_at) VALUES ('u','{}',10);
+    INSERT INTO blog_media(id,user_id,kind,original_name,storage_key,mime_type,size,created_at,paired_media_id) VALUES
+      ('sound','u','audio','Sample.mp3','sound','audio/mpeg',120,11,'words'),
+      ('words','u','lyric','Sample.lrc','words','text/plain',80,8,NULL),
+      ('film','u','video','film.mp4','film','video/mp4',300,3,NULL),
+      ('photo','u','image','photo.png','photo','image/png',70,2,NULL);`)
+  const post = await call('create_blog_post', { type: 'article', title: '放映室', visibility: 'private',
+    content: '[视频](/api/blog/media/film) ![](/api/blog/media/photo)' })
+  await call('create_music_track', { title: '录音', audioMediaId: 'sound' })
+  for (let i = 1; i <= 22; i++) {
+    db.prepare(`INSERT INTO blog_media(id,user_id,original_name,storage_key,mime_type,size,created_at)
+      VALUES (?,'u',?,?,'image/png',?,?)`).run('x' + i, 'image%' + i, 'asset' + i, i, i)
+  }
+  db.exec(`INSERT INTO users VALUES ('another','another@example.invalid','',0);
+    INSERT INTO blog_media(id,user_id,original_name,storage_key,mime_type,size,created_at)
+      VALUES ('external','another','external','external','image/png',9000,0);`)
+  const usage = await call('get_storage_usage')
+  expect(usage).toMatchObject({ totalBytes: 2359, legacyMemoCount: 2, blogMediaBytes: 823, breakdown: {
+    library: { bytes: 1024, count: 1 }, legacyMemo: { bytes: 512, count: 1 },
+    blogImage: { bytes: 70, count: 1 }, blogAudio: { bytes: 120, count: 1 },
+    blogVideo: { bytes: 300, count: 1 }, blogOther: { bytes: 80, count: 1 }, orphan: { bytes: 253, count: 22 }
+  } })
+  expect(usage.topAssets.map((r: any) => r.size)).toEqual([1024,512,300,120,80,70,...Array.from({ length: 14 }, (_, i) => 22 - i)])
+  expect(usage.topAssets[0]).toMatchObject({ itemId: card.id, itemTitle: '原始卡片', refCount: 1, url: '/api/assets/lib?variant=original' })
+  expect(usage.topAssets[2].refs).toMatchObject([{ sourceType: 'post', sourceId: post.id, visibility: 'private', label: '放映室' }])
+  expect(usage.topAssets[4].refs).toMatchObject([{ sourceType: 'track', label: '录音' }])
+  expect(await call('list_media_assets', { onlyOrphans: true, kind: 'image', scope: 'blog', q: 'IMAGE%', sort: 'oldest', page: 2, limit: 2 }))
+    .toMatchObject({ total: 22, hasMore: true, items: [{ id: 'x3' }, { id: 'x4' }] })
+  const page = await request('storage/assets?scope=blog&sort=newest&q=sample&limit=101', 'GET', undefined, cookie)
+  expect(await page.json()).toMatchObject({ total: 2, limit: 100, hasMore: false, items: [{ id: 'sound' }, { id: 'words' }] })
+  expect((await request('storage/assets', 'GET', undefined, {})).status).toBe(401)
+  for (const bad of ['scope=no', 'sort=1%20DESC', 'onlyOrphans=true', 'kind=invalid', 'page=-1', 'limit=0']) {
+    expect((await request('storage/assets?' + bad)).status).toBe(400)
+  }
+  expect((await call('list_media_assets', { q: "' OR 1=1 --" })).total).toBe(0)
+  expect((await call('list_media_assets', { scope: 'memo' })).items).toMatchObject([{ id: 'old', orphan: false }])
+  expect(await call('run_media_gc', { ids: ['external', 'words'], confirmed: true }))
+    .toMatchObject({ deletedCount: 0, skippedReferencedIds: ['words'] })
+  expect(remove).not.toHaveBeenCalled()
+  expect(await call('run_media_gc', { ids: [], includeLegacyMemo: true, confirmed: true }))
+    .toMatchObject({ deletedCount: 0, legacyMemoDeletedCount: 2, legacyMemoFreedBytes: 512 })
+  expect((await call('get_storage_usage')).orphanBlogMediaCount).toBe(22)
+})
+
+it('按 ID 清理时保护引用、近期文件及未选文件，删除前重查并仅回收实际删除的对象', async () => {
+  db.exec(`INSERT INTO blog_media(id,user_id,original_name,storage_key,mime_type,size,created_at) VALUES
+    ('keep','u','keep','keep','image/png',11,0), ('race','u','race','race','image/png',12,0),
+    ('delete','u','delete','delete','image/png',13,0), ('other','u','other','other','image/png',14,0),
+    ('new','u','new','new','image/png',15,${Date.now()});
+    INSERT INTO blog_media_refs VALUES ('u','keep','post','protected','private');`)
+  const ids = ['keep','race','delete','new']
+  expect((await request('blog/media/gc', 'POST', { ids })).status).toBe(400)
+  expect((await request('blog/media/gc', 'POST', { ids: 'delete', confirmed: true })).status).toBe(400)
+  expect((await request('blog/media/gc', 'POST', { ids, dryRun: 'true' }, cookie)).status).toBe(400)
+  const preview = await call('run_media_gc', { ids, dryRun: true })
+  expect(preview.wouldDelete.eligibleIds.sort()).toEqual(['delete', 'race'])
+  expect(preview).toMatchObject({
+    wouldDelete: { deletedCount: 2, freedBytes: 25, skippedReferencedIds: ['keep'] }
+  })
+  expect(remove).not.toHaveBeenCalled()
+  const original = env.DB.prepare
+  env.DB.prepare = sql => {
+    if (sql.includes('DELETE FROM blog_media WHERE')) {
+      db.exec("INSERT OR IGNORE INTO blog_media_refs VALUES ('u','race','track','added','public')")
+    }
+    return original(sql)
+  }
+  expect(await call('run_media_gc', { ids, confirmed: true })).toMatchObject({
+    deletedCount: 1, freedBytes: 13, skippedReferencedIds: ['keep','race']
+  })
+  expect(remove.mock.calls).toEqual([[['delete']]])
+  expect((await call('run_media_gc', { ids: [], confirmed: true })).deletedCount).toBe(0)
+  expect((await call('run_media_gc', { ids: ['new'], confirmed: true, includeRecent: true })).deletedCount).toBe(1)
+  expect((await call('list_media_assets')).items.map((row: any) => row.id)).toEqual(['other','race','keep'])
 })

@@ -588,6 +588,22 @@ function createPhase2TestEnv() {
         return null
       },
       async all<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
+        if (normalized.includes('GROUP BY bucket')) {
+          const files = [...mediaRows.values()].filter(row => row.user_id === bound[0])
+          const posts = [...postRows.values()]
+          const memo = [...memoAssetRows.values()].filter(row => row.user_id === bound[0])
+          const buckets = files.map(row => ({
+            bucket: posts.some(p => String(p.content).includes('/api/blog/media/' + row.id)) ? 'blogAudio' : 'orphan',
+            bytes: row.size, count: 1
+          }))
+          return { results: [...buckets, { bucket: 'library', bytes: 1024, count: 1 },
+            { bucket: 'legacyMemo', bytes: memo.reduce((n, r) => n + Number(r.size), 0), count: memo.length }] as unknown as T[] }
+        }
+        if (normalized.includes('DELETE FROM blog_media WHERE user_id = ? AND id IN')) {
+          const rows = [...mediaRows.values()].filter(row => row.user_id === bound[0] && bound.slice(2).includes(row.id))
+          for (const row of rows) mediaRows.delete(String(row.id))
+          return { results: rows as unknown as T[] }
+        }
         if (normalized.startsWith('SELECT COUNT(*) AS total FROM blog_posts')) return { results: [{ total: 0 } as T] }
         if (normalized.startsWith('SELECT id FROM users')) {
           return { results: [{ id: owner.id } as unknown as T] }
@@ -940,12 +956,6 @@ function createPhase2TestEnv() {
         }
         if (normalized.startsWith('DELETE FROM blog_posts')) {
           postRows.delete(String(bound[0]))
-          return { success: true }
-        }
-        if (normalized.startsWith('DELETE FROM blog_media WHERE user_id = ? AND id IN')) {
-          for (const id of bound.slice(1)) {
-            mediaRows.delete(String(id))
-          }
           return { success: true }
         }
         if (normalized.startsWith('INSERT INTO blog_settings')) {

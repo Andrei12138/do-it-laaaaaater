@@ -158,8 +158,12 @@ tool('update_preferences', '修改偏好，生图密钥只写', {
   aiImageModel: str, aiCoverAuto: bool, aiCoverStyle: str
 }, [], route('preferences', 'PATCH'))
 tool('get_storage_usage', '统计 R2 用量与孤立媒体', {}, [], route('storage/usage'))
+tool('list_media_assets', '分页查看媒体文件、大小及引用来源，默认按体积降序，每页最多 100 项', {
+  scope: choice('all', 'library', 'blog', 'memo'), kind: choice('all', 'image', 'audio', 'video', 'other'),
+  onlyOrphans: bool, q: str, sort: choice('size_desc', 'newest', 'oldest'), page: positive, limit: positive
+}, [], ({ onlyOrphans, ...args }, call) => call('storage/assets', 'GET', { ...args, onlyOrphans: onlyOrphans ? 1 : 0 }))
 tool('run_media_gc', 'dryRun: true 预览。实际清理孤立媒体及选中的旧便签必须传 confirmed: true', {
-  dryRun: bool, includeRecent: bool, includeLegacyMemo: bool, confirmed
+  ids: { type: 'array', items: id, description: '仅清理选中孤儿，空数组跳过博客媒体' }, dryRun: bool, includeRecent: bool, includeLegacyMemo: bool, confirmed
 }, [], route('blog/media/gc', 'POST'))
 
 tool('list_blog_posts', '分页查询博客与动态', {

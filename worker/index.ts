@@ -1,10 +1,10 @@
+import { listAssets, storageUsage } from './storage'
 import { authenticateToken, manageTokens, type Owner } from './tokens'
 import { handleMcp } from './mcp'
 import { bulkLimit } from '../src/bulk'
 import { generateAiPosterCover, listAiModels, maskApiKey } from './ai-cover'
 import {
   applyGlobalSecurityHeaders,
-  collectReferencedBlogMediaIds,
   handleBlogApi,
   matchBlogHtmlRoute,
   MEDIA_SECURITY_HEADERS,
@@ -958,55 +958,10 @@ async function handleBusiness(request: Request, env: Env, ctx: ExecutionContext,
 
   // --- STORAGE USAGE ---
   if (path === '/api/storage/usage' && method === 'GET') {
-    const [assetsSumRow, blogMediaRes, memoSumRow, memoCanvasRow, referencedMediaIds] =
-      await Promise.all([
-        env.DB.prepare('SELECT COALESCE(SUM(size), 0) AS total FROM assets WHERE user_id = ?')
-          .bind(user.id)
-          .first<Row>(),
-        env.DB.prepare('SELECT id, size FROM blog_media WHERE user_id = ?')
-          .bind(user.id)
-          .all<Row>(),
-        env.DB.prepare(
-          'SELECT COALESCE(SUM(size), 0) AS total, COUNT(*) AS count FROM memo_assets WHERE user_id = ?'
-        )
-          .bind(user.id)
-          .first<Row>(),
-        env.DB.prepare('SELECT COUNT(*) AS count FROM memo_canvas WHERE user_id = ?')
-          .bind(user.id)
-          .first<Row>(),
-        collectReferencedBlogMediaIds(env, user.id)
-      ])
-
-    const libraryAssetsBytes = Number(assetsSumRow?.total || 0)
-    const memoAssetsBytes = Number(memoSumRow?.total || 0)
-    const legacyMemoCount =
-      Number(memoSumRow?.count || 0) + Number(memoCanvasRow?.count || 0)
-
-    let blogMediaBytes = 0
-    let orphanBlogMediaCount = 0
-    let orphanBlogMediaBytes = 0
-
-    for (const row of blogMediaRes.results) {
-      const size = Number(row.size || 0)
-      blogMediaBytes += size
-      if (!referencedMediaIds.has(String(row.id || ''))) {
-        orphanBlogMediaCount += 1
-        orphanBlogMediaBytes += size
-      }
-    }
-
-    const totalBytes = libraryAssetsBytes + blogMediaBytes + memoAssetsBytes
-
-    return json({
-      libraryAssetsBytes,
-      blogMediaBytes,
-      memoAssetsBytes,
-      totalBytes,
-      quotaBytes: STORAGE_QUOTA_BYTES,
-      orphanBlogMediaCount,
-      orphanBlogMediaBytes,
-      legacyMemoCount
-    })
+    return json(await storageUsage(env.DB, user.id, STORAGE_QUOTA_BYTES))
+  }
+  if (path === '/api/storage/assets' && method === 'GET') {
+    return json(await listAssets(env.DB, user.id, url.searchParams))
   }
 
   // --- BACKUP ---

@@ -26,6 +26,7 @@ import type {
   BlogPostVideo,
   BlogProfile,
   BlogSettingsInput,
+  StorageAsset,
   StorageUsageSnapshot
 } from './blog-types'
 
@@ -237,11 +238,22 @@ export function fetchStorageUsage(): Promise<StorageUsageSnapshot> {
   return blogRequest<StorageUsageSnapshot>('/api/storage/usage')
 }
 
-export function runBlogMediaGc(options?: {
-  includeRecent?: boolean
-  includeLegacyMemo?: boolean
-}): Promise<BlogMediaGcResult> {
-  return blogJson<BlogMediaGcResult>('/api/blog/media/gc', 'POST', options || {})
+export function fetchStorageAssets(params: URLSearchParams) {
+  return blogRequest<{ items: StorageAsset[]; total: number; hasMore: boolean }>('/api/storage/assets?' + params)
+}
+
+interface CleanupOptions {
+  ids: string[]
+  includeRecent: boolean
+  includeLegacyMemo: boolean
+}
+
+export function previewMediaGc(options: CleanupOptions) {
+  return blogJson<{ wouldDelete: BlogMediaGcResult }>('/api/blog/media/gc', 'POST', { ...options, dryRun: true })
+}
+
+export function runBlogMediaGc(options: CleanupOptions) {
+  return blogJson<BlogMediaGcResult>('/api/blog/media/gc', 'POST', { ...options, confirmed: true })
 }
 
 export function fetchBlogPosts(params: FetchBlogPostsParams = {}): Promise<BlogPostsResponse> {
