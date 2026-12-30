@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { Listening, budgets } from '../../listening'
 import {
   Suspense,
   lazy,
@@ -19,6 +21,7 @@ import {
 } from '../../blog-ambient'
 
 export interface AmbientStageProps {
+  budget?: typeof budgets[keyof typeof budgets]
   effect: BlogAmbientEffectId
   darkMode: boolean
   palette: BlogAmbientPalette
@@ -58,6 +61,7 @@ export function BlogAmbientBackdrop({
   getAudioFrame,
   visualConfig
 }: BlogAmbientBackdropProps) {
+  const quality = useContext(Listening)?.quality ?? 'standard'
   const isVisible = active && mode !== 'minimal'
 
   // Keep stage mounted through the 700ms CSS fade-out, and load zero shader JS until active is true
@@ -115,10 +119,10 @@ export function BlogAmbientBackdrop({
         className={`blog-ambient-stage${isVisible ? ' is-visible' : ''}`}
         style={{ opacity: cfg.opacity }}
       >
-        {stageMounted && <>
+        {stageMounted && (quality === "static" || reducedMotion ? <div className="blog-ambient-css-fallback" /> : <>
             {failedEffect === cfg.effect && <div className="blog-ambient-css-fallback" />}
             <Suspense fallback={null}>
-              <StageComponent
+              <StageComponent key={quality} budget={budgets[quality]}
                 effect={cfg.effect}
                 darkMode={darkMode}
                 palette={effectivePalette}
@@ -129,7 +133,7 @@ export function BlogAmbientBackdrop({
                 onRecovered={handleRecovered}
               />
             </Suspense>
-          </>}
+          </>)}
       </div>
     </div>
   )

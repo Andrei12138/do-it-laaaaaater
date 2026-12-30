@@ -1,3 +1,4 @@
+import { Sleeve } from '../../listening'
 import {
   useCallback,
   useEffect,
@@ -746,32 +747,14 @@ function MusicRailWidget({ isOwner }: BlogSideRailDataProps) {
       <header className="blog-rail-card-head">
         <div className="blog-rail-card-title">
           <AppIcon name="music" size={14} />
-          <span>{isPlaying ? '正在播放' : '音乐播放器'}</span>
+          <span>{isPlaying ? '正在聆听' : '音乐播放器'}</span>
         </div>
 
-        <div className="blog-rail-head-actions">
-          <button
-            type="button"
-            className="blog-rail-more"
-            onClick={openDrawer}
-            title="展开歌词与完整歌单"
-          >
-            <span>歌单</span>
-            {tracks.length > 0 && (
-              <span className="blog-rail-inline-count">{tracks.length}</span>
-            )}
-          </button>
-          {isOwner && (
-            <button
-              type="button"
-              className="blog-rail-more"
-              onClick={openManager}
-              title="管理博客歌单"
-            >
-              <span>管理</span>
-            </button>
-          )}
-        </div>
+        {isOwner && <details className="rail-options">
+          <summary>更多</summary>
+          <button onClick={openManager}>管理歌单</button>
+          {showTuner && <button aria-pressed={tunerOpen} onClick={() => openTuner(currentTrack?.trackId)}>调参</button>}
+        </details>}
       </header>
 
       <div className="blog-rail-music-top">
@@ -783,7 +766,7 @@ function MusicRailWidget({ isOwner }: BlogSideRailDataProps) {
           aria-label={isPlaying ? '暂停音乐' : '播放音乐'}
         >
           {displayTrack.coverUrl ? (
-            <img src={displayTrack.coverUrl} alt={displayTrack.title} />
+            <Sleeve src={displayTrack.coverUrl} title={displayTrack.title} />
           ) : (
             <AppIcon name="music" size={18} />
           )}
@@ -887,9 +870,7 @@ function MusicRailWidget({ isOwner }: BlogSideRailDataProps) {
         className="blog-rail-music-footer"
         style={{
           display: 'grid',
-          gridTemplateColumns: showTuner
-            ? 'minmax(max-content, 1fr) minmax(max-content, 1fr) auto'
-            : 'repeat(2, minmax(max-content, 1fr))',
+          gridTemplateColumns: 'repeat(3,minmax(0,1fr))',
           gap: 6,
           paddingTop: 2
         }}
@@ -930,30 +911,7 @@ function MusicRailWidget({ isOwner }: BlogSideRailDataProps) {
           <span>{ambientLabel}</span>
         </button>
 
-        {showTuner && (
-          <button
-            type="button"
-            className="blog-btn blog-btn-subtle blog-btn-sm"
-            style={
-              tunerOpen
-                ? {
-                    ...footerPillBaseStyle,
-                    padding: '0 9px',
-                    background: 'var(--blog-link-soft)',
-                    color: 'var(--blog-link)',
-                    borderColor: 'transparent'
-                  }
-                : { ...footerPillBaseStyle, padding: '0 9px' }
-            }
-            onClick={() => openTuner(currentTrack?.trackId)}
-            title="打开本曲实时视觉调参面板（15 款开源特效 / 特效参数 / 音频响应）"
-            aria-label="打开本曲实时视觉调参面板"
-            aria-pressed={tunerOpen}
-          >
-            <AppIcon name="settings" size={12} />
-            <span>调参</span>
-          </button>
-        )}
+        <button className="blog-btn blog-btn-subtle blog-btn-sm" style={footerPillBaseStyle} onClick={openDrawer}>歌单</button>
       </div>
     </section>
   )

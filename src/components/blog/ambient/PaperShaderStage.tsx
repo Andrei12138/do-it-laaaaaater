@@ -152,11 +152,11 @@ export default function PaperShaderStage(props: AmbientStageProps) {
       function resize() {
         if (lost || !mount || !container) return
         const budget = Math.ceil(container.clientWidth * container.clientHeight * 1.75 ** 2)
-        mount.setMaxPixelCount(Math.max(1, Math.min(2_200_000, budget)))
+        mount.setMaxPixelCount(Math.max(1, Math.min((latest.current.budget?.pixels ?? 1_200_000), budget)))
       }
       mount = new ShaderMount(container, design.shader,
         uniformsFor(effect, initial, initialMotion, colors(latest.current, performance.now()), images),
-        { alpha: true, premultipliedAlpha: true }, 0, 0, 1, 2_200_000)
+        { alpha: true, premultipliedAlpha: true }, 0, 0, 1, (latest.current.budget?.pixels ?? 1_200_000))
       mount.canvasElement.addEventListener('webglcontextlost', contextLost)
       mount.canvasElement.addEventListener('webglcontextrestored', contextRestored)
       resize()
@@ -168,7 +168,8 @@ export default function PaperShaderStage(props: AmbientStageProps) {
         raf = 0
         if (!mount || document.hidden || lost) return
         const current = latest.current
-        const sample = motion(current, previous ? Math.min(40, now - previous) : 1000 / 60, design.pace, now)
+        if (previous && now - previous < 1000 / (current.budget?.fps ?? 30) - 0.6) return schedule()
+        const sample = motion(current, previous ? Math.min(64, now - previous) : 1000 / 60, design.pace, now)
         previous = current.reducedMotion ? 0 : now
         setAnimatedFrame(mount, sample.frameMs, uniformsFor(effect, current, sample, colors(current, now), images))
         if (!current.reducedMotion) schedule()

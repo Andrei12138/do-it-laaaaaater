@@ -392,7 +392,8 @@ export default function ReactBitsStage(props: AmbientStageProps) {
       raf = 0
       if (!scene || !gl || document.hidden) return
       const current = latest.current
-      const elapsed = previous ? Math.min(40, now - previous) : 1000 / 60
+      if (previous && now - previous < 1000 / (current.budget?.fps ?? 30) - 0.6) return schedule()
+      const elapsed = previous ? Math.min(64, now - previous) : 1000 / 60
       previous = now
       const sample = motion(current, elapsed, 1, now)
       const palette = colors(current, now)
@@ -406,7 +407,7 @@ export default function ReactBitsStage(props: AmbientStageProps) {
       if (!scene || !canvas || !gl) return
       const width = Math.max(1, canvas.clientWidth)
       const height = Math.max(1, canvas.clientHeight)
-      const budget = effect === 'prism' ? 1_250_000 : 2_200_000
+      const budget = (latest.current.budget?.pixels ?? 1_200_000)
       const dpr = Math.min(devicePixelRatio || 1, 1.75, Math.sqrt(budget / (width * height)))
       const targetWidth = Math.max(1, Math.floor(width * dpr))
       const targetHeight = Math.max(1, Math.floor(height * dpr))

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { useOptionalBlogMusic } from '../../blog-music'
-import type { BlogMusicTrack, BlogPostMusic } from '../../blog-types'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { MusicCardContext, useBlogMusicProgress } from '../../blog-music'
+import type { BlogPostMusic } from '../../blog-types'
 import { AppIcon } from '../AppIcon'
 
 export interface BlogMusicCardProps {
@@ -15,8 +15,12 @@ function getSafeMediaUrl(raw: string | null | undefined): string {
   return ''
 }
 
+function Lyric({ artist }: { artist: string }) {
+  return <>{useBlogMusicProgress().currentLyricLine || artist}</>
+}
+
 export function BlogMusicCard({ music }: BlogMusicCardProps) {
-  const musicCtx = useOptionalBlogMusic()
+  const musicCtx = useContext(MusicCardContext)
   const fallbackAudioRef = useRef<HTMLAudioElement | null>(null)
   const [fallbackPlaying, setFallbackPlaying] = useState(false)
   const [coverFailed, setCoverFailed] = useState(false)
@@ -31,27 +35,17 @@ export function BlogMusicCard({ music }: BlogMusicCardProps) {
   if (!safeAudioUrl) return null
 
   const isSameGlobalTrack = Boolean(
-    musicCtx?.currentTrack && musicCtx.currentTrack.audioUrl === safeAudioUrl
+    (music.trackId && musicCtx?.id === music.trackId) || musicCtx?.url === safeAudioUrl
   )
-  const isPlaying = musicCtx ? Boolean(isSameGlobalTrack && musicCtx.isPlaying) : fallbackPlaying
+  const isPlaying = musicCtx ? Boolean(isSameGlobalTrack && musicCtx.playing) : fallbackPlaying
 
   const handleTogglePlay = () => {
     if (musicCtx) {
       if (isSameGlobalTrack) {
-        musicCtx.togglePlay()
+        musicCtx.toggle()
         return
       }
-      const matched = music.trackId
-        ? musicCtx.tracks.find((item: BlogMusicTrack) => item.id === music.trackId)
-        : musicCtx.tracks.find((item: BlogMusicTrack) => item.audioUrl === safeAudioUrl)
-      musicCtx.playTrack({
-        trackId: music.trackId || matched?.id,
-        title: music.title || matched?.title || '未命名曲目',
-        artist: music.artist || matched?.artist || '未知艺术家',
-        coverUrl: music.coverUrl ?? matched?.coverUrl ?? null,
-        audioUrl: safeAudioUrl,
-        lrc: music.lrc || matched?.lrcText || undefined
-      })
+      musicCtx.play({ ...music, audioUrl: safeAudioUrl })
       return
     }
 
@@ -68,10 +62,6 @@ export function BlogMusicCard({ music }: BlogMusicCardProps) {
 
   const displayTitle = music.title?.trim() || '未命名曲目'
   const displayArtist = music.artist?.trim() || '未知艺术家'
-  const activeLyric =
-    isSameGlobalTrack && musicCtx?.isPlaying && musicCtx.currentLyricLine
-      ? musicCtx.currentLyricLine
-      : ''
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -79,8 +69,6 @@ export function BlogMusicCard({ music }: BlogMusicCardProps) {
         className={`blog-p2-music-card${isPlaying ? ' is-playing' : ''}`}
         role="group"
         aria-label={`音乐卡片：${displayTitle}`}
-        onClick={musicCtx ? handleTogglePlay : undefined}
-        style={musicCtx ? { cursor: 'pointer' } : undefined}
       >
         <div className="blog-p2-music-card-cover">
           {safeCoverUrl ? (
@@ -110,44 +98,8 @@ export function BlogMusicCard({ music }: BlogMusicCardProps) {
           <div className="blog-p2-music-card-title" title={displayTitle}>
             {displayTitle}
           </div>
-          <div className="blog-p2-music-card-artist" title={activeLyric || displayArtist}>
-            {activeLyric || displayArtist}
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              marginTop: 2,
-              fontSize: 11,
-              fontFamily: 'var(--blog-font-mono)',
-              color: 'var(--blog-text-muted)'
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <AppIcon name="music" size={11} />
-              <span>来自 音乐</span>
-            </span>
-            {musicCtx && isSameGlobalTrack && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  musicCtx.openDrawer()
-                }}
-                style={{
-                  border: 0,
-                  background: 'transparent',
-                  padding: 0,
-                  color: 'var(--blog-link)',
-                  font: 'inherit',
-                  cursor: 'pointer'
-                }}
-              >
-                歌词 ↗
-              </button>
-            )}
+          <div className="blog-p2-music-card-artist" title={displayArtist}>
+            {isPlaying && musicCtx ? <Lyric artist={displayArtist} /> : displayArtist}
           </div>
         </div>
       </div>
@@ -155,7 +107,7 @@ export function BlogMusicCard({ music }: BlogMusicCardProps) {
       {!musicCtx && (
         <audio
           ref={fallbackAudioRef}
-          controls
+          hidden
           preload="metadata"
           src={safeAudioUrl}
           onPlay={() => setFallbackPlaying(true)}

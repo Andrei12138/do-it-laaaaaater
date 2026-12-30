@@ -1,3 +1,5 @@
+import { Listening, ListeningOptions, Sleeve, nextIndex, useListening, useLyricBrowse, useQueue } from './listening'
+import { BlogAmbientBackdrop } from './components/blog/BlogAmbientBackdrop'
 import { accentRoles } from './blog-ambient'
 import { playbackEngine, seekGesture, type Playback } from './music-playback'
 import { fetchBlogMusicTrack, loadLyrics } from './blog-api'
@@ -159,6 +161,9 @@ const DEFAULT_MUSIC_PROGRESS: BlogMusicProgressValue = {
 const BLOG_VOLUME_STORAGE_KEY = 'do-it-laaaaaater.blog.volume.v1'
 const DEFAULT_BLOG_VOLUME = 0.85
 
+export const MusicCardContext = createContext<{
+  id?: string | null, url?: string, playing: boolean, play: (track: BlogPostMusic) => void, toggle: () => void
+} | null>(null)
 export const BlogMusicContext = createContext<BlogMusicActionsContextValue | null>(null)
 export const BlogMusicProgressContext =
   createContext<BlogMusicProgressValue>(DEFAULT_MUSIC_PROGRESS)
@@ -169,7 +174,8 @@ const LRC_TIMESTAMP_STRIP_RE = /\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g
 export function parseLrc(lrcText: string): Array<{ time: number; text: string }> {
   if (!lrcText || typeof lrcText !== 'string') return []
 
-  const normalized = lrcText.replace(/\r\n?/g, '\n')
+  const offset = Number(lrcText.match(/\[offset:\s*([+-]?\d+)\]/i)?.[1] ?? 0)
+  const normalized = lrcText.replace(/\[offset:\s*[+-]?\d+\]/gi, '').replace(/\r\n?/g, '\n')
   const lines = normalized.split('\n')
   const entries: Array<{ time: number; text: string }> = []
 
@@ -199,7 +205,7 @@ export function parseLrc(lrcText: string): Array<{ time: number; text: string }>
     if (!lyricText) continue
 
     for (const time of timestamps) {
-      entries.push({ time, text: lyricText })
+      entries.push({ time: Math.max(0, Math.round(time * 1000 - offset) / 1000), text: lyricText })
     }
   }
 
@@ -526,7 +532,11 @@ function BlogMusicImmersionModal({
   onPlayTrack,
   onOpenManager
 }: BlogMusicImmersionModalProps) {
+  const browse = useLyricBrowse(track.audioUrl)
+  const [cover, setCover] = useState(true)
+  const { getAudioFrame, activeVisualConfig } = useBlogMusicActions()
   const [showPlaylist, setShowPlaylist] = useState(false)
+  const queue = useQueue(showPlaylist ? tracks : [])
   const lrcScrollRef = useRef<HTMLDivElement | null>(null)
   const activeLineRef = useRef<HTMLButtonElement | null>(null)
 
@@ -569,7 +579,7 @@ function BlogMusicImmersionModal({
 
   // Keep active lyric centered inside .blog-immersion-lrc
   useEffect(() => {
-    if (!open || showPlaylist) return
+    if (!open || showPlaylist || browse.paused) return
     const container = lrcScrollRef.current
     const activeEl = activeLineRef.current
     if (!container || !activeEl) return
@@ -585,7 +595,7 @@ function BlogMusicImmersionModal({
       top: Math.max(0, targetTop),
       behavior: reducedMotion ? 'auto' : 'smooth'
     })
-  }, [open, showPlaylist, activeLyricIndex, track.audioUrl])
+  }, [open, showPlaylist, browse.paused, cover, activeLyricIndex, track.audioUrl])
 
   if (!open || typeof document === 'undefined') return null
 
@@ -596,6 +606,7 @@ function BlogMusicImmersionModal({
   const albumLabel = matchedLibraryTrack?.album?.trim() || ''
 
   const stageStyle = {
+    ...accentRoles(effectivePalette, true),
     '--immersion-glow-a': effectivePalette.glowA,
     '--immersion-glow-b': effectivePalette.glowB,
     '--immersion-glow-c': effectivePalette.glowC
@@ -620,6 +631,7 @@ function BlogMusicImmersionModal({
       <div className="blog-immersion-bg" aria-hidden="true">
         <div className="blog-immersion-bg-layer blog-immersion-bg-a" style={bgImageStyle} />
         <div className="blog-immersion-bg-layer blog-immersion-bg-b" style={bgImageStyle} />
+        <BlogAmbientBackdrop mode={ambientMode} active={isPlaying} darkMode palette={palette} getAudioFrame={getAudioFrame} visualConfig={activeVisualConfig} />
         <div className="blog-immersion-bg-scrim" />
       </div>
 
@@ -639,6 +651,7 @@ function BlogMusicImmersionModal({
           ))}
         </div>
 
+        <ListeningOptions />
         <div className="blog-immersion-top-actions">
           {isOwner && (
             <button
@@ -664,11 +677,12 @@ function BlogMusicImmersionModal({
       </header>
 
       {/* Main 2-Column Stage: Floating Album Art (Left) + Large Scrolling LRC (Right) */}
-      <div className="blog-immersion-main">
+      <button className="stage-view" onClick={() => { setCover(!cover); setShowPlaylist(false) }}>{cover ? '查看歌词' : '查看封面'}</button>
+      <div className="blog-immersion-main" data-cover={cover && !showPlaylist}>
         <div className="blog-immersion-art-col">
           <div className={`blog-immersion-artwork${isPlaying ? ' is-playing' : ''}`}>
             {track.coverUrl ? (
-              <img src={track.coverUrl} alt={track.title} />
+              <Sleeve src={track.coverUrl} title={track.title} />
             ) : (
               <AppIcon name="music" size={64} />
             )}
@@ -698,7 +712,8 @@ function BlogMusicImmersionModal({
                   返回歌词
                 </button>
               </div>
-              {tracks.map((item, idx) => {
+              {queue.tools}
+              {queue.list.map((item, idx) => {
                 const active =
                   track.trackId === item.id || track.audioUrl === item.audioUrl
                 return (
@@ -760,11 +775,11 @@ function BlogMusicImmersionModal({
               })}
             </div>
           ) : (
-            <div ref={lrcScrollRef} className="blog-immersion-lrc" aria-label="沉浸式同步歌词">
+            <div {...browse.events} ref={lrcScrollRef} className="blog-immersion-lrc" aria-label="沉浸式同步歌词">
               {parsedLyrics.length === 0 ? (
                 <div className="blog-immersion-lrc-empty">
                   <AppIcon name="music" size={28} />
-                  <span>纯音乐或暂无 LRC 同步歌词</span>
+                  <span>{track.title} · {track.artist || albumLabel || "纯音乐"}</span>
                 </div>
               ) : (
                 parsedLyrics.map((line, idx) => {
@@ -795,6 +810,7 @@ function BlogMusicImmersionModal({
               )}
             </div>
           )}
+          {!showPlaylist && browse.button}
         </div>
       </div>
 
@@ -888,7 +904,7 @@ function BlogMusicImmersionModal({
    Per-track Visual Tuner (shared editor · preset chips · floating live panel)
    -------------------------------------------------------------------------- */
 
-type VisualTunerTab = 'effects' | 'shader' | 'audio'
+type VisualTunerTab = 'effects' | 'color' | 'shader' | 'audio'
 
 interface TunerSliderSpec {
   key: BlogTrackVisualNumericKey
@@ -907,9 +923,10 @@ const TUNER_AUDIO_SLIDERS: readonly TunerSliderSpec[] = [
 ]
 
 const TUNER_TABS: ReadonlyArray<{ id: VisualTunerTab; label: string }> = [
-  { id: 'effects', label: '特效选择' },
-  { id: 'shader', label: '特效参数' },
-  { id: 'audio', label: '音频响应' }
+  { id: 'effects', label: '效果' },
+  { id: 'color', label: '色彩' },
+  { id: 'audio', label: '节奏' },
+  { id: 'shader', label: '高级' }
 ]
 
 const REACT_BITS_EFFECTS = BLOG_AMBIENT_EFFECTS.filter((item) => item.group === 'react-bits')
@@ -980,6 +997,7 @@ function TunerSlider({
 /** 60fps 3-bar VU meter (低频 / 中频 / 高频 + beat pulse dot) — writes straight to DOM per RAF. */
 function TunerVuMeter({ getAudioFrame }: { getAudioFrame: (frameTime?: number) => AudioAnalysisFrame }) {
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const playing = useOptionalBlogMusicActions()?.playback.state === "playing"
   const fillRefs = useRef<Array<HTMLSpanElement | null>>([])
   const beatDotRef = useRef<HTMLSpanElement | null>(null)
 
@@ -1001,9 +1019,20 @@ function TunerVuMeter({ getAudioFrame }: { getAudioFrame: (frameTime?: number) =
       rootRef.current?.classList.toggle('is-idle', !frame.active)
       rafId = window.requestAnimationFrame(tick)
     }
-    rafId = window.requestAnimationFrame(tick)
-    return () => window.cancelAnimationFrame(rafId)
-  }, [getAudioFrame])
+    const media = matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => {
+      cancelAnimationFrame(rafId)
+      if (playing && !document.hidden && !media.matches) rafId = requestAnimationFrame(tick)
+    }
+    sync()
+    media.addEventListener('change', sync)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      cancelAnimationFrame(rafId)
+      media.removeEventListener('change', sync)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [getAudioFrame, playing])
 
   return (
     <div ref={rootRef} className="blog-tuner-vu is-idle" aria-hidden="true">
@@ -1125,7 +1154,8 @@ function BlogVisualConfigEditor({
   }
   const effectMeta = useMemo(() => getAmbientEffectMeta(value.effect), [value.effect])
   const shaderSliders = useMemo(() => buildShaderSliders(value.effect), [value.effect])
-  const sliders = activeTab === 'audio' ? TUNER_AUDIO_SLIDERS : shaderSliders
+  const sliders = activeTab === 'audio' ? TUNER_AUDIO_SLIDERS : shaderSliders.filter(spec =>
+    (activeTab === "color") === (spec.key === "opacity" || spec.key === "intensity"))
 
   return (
     <div className={`blog-tuner-editor${compact ? ' is-compact' : ''}`}>
@@ -1279,6 +1309,7 @@ function BlogVisualTunerPanel({
   onSave,
   onClose
 }: BlogVisualTunerPanelProps) {
+  const [expanded, expand] = useState(false)
   const [tab, setTab] = useState<VisualTunerTab>('effects')
   const dirty = !trackVisualConfigEquals(config, savedConfig)
 
@@ -1292,7 +1323,7 @@ function BlogVisualTunerPanel({
       data-blog-theme={blogTheme}
       style={portalStyle}
     >
-      <aside className="blog-tuner-panel" role="dialog" aria-modal="false" aria-label="本曲实时视觉调参">
+      <aside data-expanded={expanded} className="blog-tuner-panel" role="dialog" aria-modal="false" aria-label="本曲实时视觉调参">
         <header className="blog-tuner-head">
           <div className="blog-tuner-track">
             <span className="blog-tuner-cover">
@@ -1353,6 +1384,7 @@ function BlogVisualTunerPanel({
           </button>
         )}
 
+        <button className="tuner-expand" onClick={() => expand(!expanded)}>{expanded ? "收起" : "展开调参"}</button>
         <div className="blog-tuner-body">
           <VisualPresetChips value={config} onSelect={onChange} />
           <BlogVisualConfigEditor
@@ -1366,7 +1398,7 @@ function BlogVisualTunerPanel({
 
         <footer className="blog-tuner-foot">
           <span className={`blog-tuner-status${dirty ? ' is-dirty' : ''}`}>
-            {!savable ? '仅实时预览' : dirty ? '● 未保存' : '已与访客同步'}
+            {!savable ? '仅实时预览' : dirty ? '预览中 · 未保存' : '已保存'}
           </span>
           <button
             type="button"
@@ -2720,6 +2752,9 @@ export function BlogMusicProvider({
   const [palette, setPalette] = useState<BlogAmbientPalette | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [immersionOpen, setImmersionOpen] = useState(false)
+  const listening = useListening(immersionOpen)
+  const queue = useQueue(drawerOpen ? tracks : [])
+  const browse = useLyricBrowse(currentTrack?.audioUrl)
   const [managerOpen, setManagerOpen] = useState(false)
   const [tunerOpen, setTunerOpen] = useState(false)
   const [liveVisualConfig, setLiveVisualConfigState] = useState<BlogTrackVisualConfig | null>(null)
@@ -3381,6 +3416,13 @@ export function BlogMusicProvider({
     )
   }, [currentTrack, tracks])
 
+  const upcoming = useMemo(() => nextIndex(findCurrentPlaylistIndex(), tracks.length,
+    listening.mode === '随机播放'), [findCurrentPlaylistIndex, tracks.length, listening.mode])
+  useEffect(() => {
+    const cover = tracks[upcoming]?.coverUrl
+    if (isPlaying && tracks.length > 1 && listening.mode !== '单曲循环' && cover) new Image().src = cover
+  }, [upcoming, tracks, listening.mode, isPlaying])
+
   const nextTrack = useCallback(() => {
     userInitiatedRef.current = true
     if (tracks.length === 0) {
@@ -3390,10 +3432,8 @@ export function BlogMusicProvider({
       }
       return
     }
-    const idx = findCurrentPlaylistIndex()
-    const nextIdx = idx >= 0 ? (idx + 1) % tracks.length : 0
-    playTrack(trackToPostMusic(tracks[nextIdx]))
-  }, [currentTrack, findCurrentPlaylistIndex, playTrack, tracks])
+    playTrack(trackToPostMusic(tracks[upcoming]))
+  }, [currentTrack, upcoming, playTrack, tracks, engine])
 
   const prevTrack = useCallback(() => {
     userInitiatedRef.current = true
@@ -3509,9 +3549,33 @@ export function BlogMusicProvider({
 
   const currentLyricLine = activeLyricIndex >= 0 ? parsedLyrics[activeLyricIndex].text : ''
 
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack || draftPreviewActive) return
+    const session = navigator.mediaSession
+    if (typeof MediaMetadata !== 'undefined') session.metadata = new MediaMetadata({
+      title: currentTrack.title, artist: currentTrack.artist || '',
+      artwork: currentTrack.coverUrl ? [{ src: currentTrack.coverUrl }] : []
+    })
+    session.playbackState = isPlaying ? 'playing' : 'paused'
+    const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {
+      play: () => { if (audioRef.current?.paused) togglePlay() },
+      pause: () => audioRef.current?.pause(), nexttrack: nextTrack, previoustrack: prevTrack,
+      seekto: event => seekTo(event.seekTime ?? 0),
+      seekforward: event => seekTo((audioRef.current?.currentTime ?? 0) + (event.seekOffset ?? 10)),
+      seekbackward: event => seekTo((audioRef.current?.currentTime ?? 0) - (event.seekOffset ?? 10))
+    }
+    const install = (clear: boolean) => {
+      for (const action of Object.keys(handlers) as MediaSessionAction[]) {
+        try { session.setActionHandler(action, clear ? null : handlers[action]!) } catch { /* Unsupported key */ }
+      }
+    }
+    install(false)
+    return () => { install(true); session.metadata = null; session.playbackState = 'none' }
+  }, [currentTrack, draftPreviewActive, isPlaying, nextTrack, prevTrack, togglePlay, seekTo])
+
   // Keep active lyric centered inside .blog-p2-lrc-box when drawer is open
   useEffect(() => {
-    if (!drawerOpen) return
+    if (!drawerOpen || browse.paused) return
     const box = lrcBoxRef.current
     const activeEl = activeLrcLineRef.current
     if (!box || !activeEl) return
@@ -3525,7 +3589,7 @@ export function BlogMusicProvider({
       top: Math.max(0, targetScrollTop),
       behavior: reducedMotion ? 'auto' : 'smooth'
     })
-  }, [activeLyricIndex, drawerOpen])
+  }, [activeLyricIndex, drawerOpen, browse.paused])
 
   // Close drawer on Escape
   useEffect(() => {
@@ -3629,7 +3693,7 @@ export function BlogMusicProvider({
 
   const displayTrack =
     currentTrack || (tracks.length > 0 ? trackToPostMusic(tracks[0]) : null)
-  const showPill = Boolean(displayTrack) && !draftPreviewActive
+  const showPill = !drawerOpen && !immersionOpen && Boolean(displayTrack) && !draftPreviewActive
   const effectiveDuration =
     duration > 0
       ? duration
@@ -3651,7 +3715,13 @@ export function BlogMusicProvider({
   const displayVol = muted ? 0 : volume
   const volPercent = Math.round(displayVol * 100)
 
+  const card = useMemo(() => ({
+    id: currentTrack?.trackId, url: currentTrack?.audioUrl, playing: isPlaying, play: playTrack, toggle: togglePlay
+  }), [currentTrack?.trackId, currentTrack?.audioUrl, isPlaying, playTrack, togglePlay])
+
   return (
+    <Listening.Provider value={listening}>
+    <MusicCardContext.Provider value={card}>
     <BlogMusicContext.Provider value={stableContextValue}>
       <BlogMusicProgressContext.Provider value={progressContextValue}>
         {children}
@@ -3703,7 +3773,7 @@ export function BlogMusicProvider({
           onEnded={e => {
             if (!e.currentTarget.ended) return
             engine.transition('ended')
-            if (draftPreviewRef.current) {
+            if (draftPreviewRef.current || listening.mode === "单曲循环") {
               const el = audioRef.current
               if (el) {
                 el.currentTime = 0
@@ -3782,7 +3852,7 @@ export function BlogMusicProvider({
                   aria-label="打开全屏沉浸歌词舞台"
                 >
                   {displayTrack.coverUrl ? (
-                    <img src={displayTrack.coverUrl} alt={displayTrack.title} />
+                    <Sleeve src={displayTrack.coverUrl} title={displayTrack.title} />
                   ) : (
                     <AppIcon name="music" size={16} />
                   )}
@@ -3796,16 +3866,14 @@ export function BlogMusicProvider({
                 >
                   <span className="blog-p2-music-pill-title">
                     {displayTrack.title}
-                    {displayTrack.artist ? ` · ${displayTrack.artist}` : ''}
+
                   </span>
                   <span className="blog-p2-music-pill-lyric">
-                    {currentLyricLine ||
-                      (isPlaying
-                        ? `正在播放 · ${ambientMode === 'minimal' ? '极简' : activeEffectMeta.name}`
-                        : '点击展开歌词与歌单')}
+                    {currentLyricLine || displayTrack.artist || '点击展开歌词与歌单'}
                   </span>
                 </button>
 
+                <i className="pill-progress" style={{transform: 'scaleX(' + Math.min(1,currentTime / (effectiveDuration || Infinity)) + ')'}} />
                 <div className="blog-p2-music-pill-controls">
                   <button
                     type="button"
@@ -3862,7 +3930,7 @@ export function BlogMusicProvider({
                       aria-label="进入全屏沉浸歌词"
                     >
                       {displayTrack.coverUrl ? (
-                        <img src={displayTrack.coverUrl} alt={displayTrack.title} />
+                        <Sleeve src={displayTrack.coverUrl} title={displayTrack.title} />
                       ) : (
                         <AppIcon name="music" size={22} />
                       )}
@@ -3994,11 +4062,13 @@ export function BlogMusicProvider({
                 </div>
 
                 {/* Synchronized Scrolling LRC Panel */}
-                <div ref={lrcBoxRef} className="blog-p2-lrc-box" aria-label="同步歌词">
+                <ListeningOptions />
+                {browse.button}
+                <div {...browse.events} ref={lrcBoxRef} className="blog-p2-lrc-box" aria-label="同步歌词">
                   {parsedLyrics.length === 0 ? (
                     <div className="blog-p2-lrc-empty">
                       <AppIcon name="music" size={20} />
-                      <span>纯音乐或暂无 LRC 同步歌词</span>
+                      <span>{displayTrack.title} · {displayTrack.artist || "纯音乐"}</span>
                     </div>
                   ) : (
                     parsedLyrics.map((line, idx) => {
@@ -4028,8 +4098,9 @@ export function BlogMusicProvider({
                       <span>播放列表</span>
                       <span className="blog-p2-time-mono">{tracks.length} TRACKS</span>
                     </div>
+                    {queue.tools}
                     <div className="blog-p2-track-list">
-                      {tracks.map((item, idx) => {
+                      {queue.list.map((item, idx) => {
                         const active =
                           displayTrack.trackId === item.id ||
                           displayTrack.audioUrl === item.audioUrl
@@ -4144,5 +4215,7 @@ export function BlogMusicProvider({
         )}
       </BlogMusicProgressContext.Provider>
     </BlogMusicContext.Provider>
+    </MusicCardContext.Provider>
+    </Listening.Provider>
   )
 }

@@ -25,6 +25,7 @@ import '../../blog.css'
 import '../../blog-phase2.css'
 import '../../blog-bento.css'
 import '../../blog-ambient.css'
+import '../../vinyl.css'
 import type { TocHeading } from '../../blog-markdown'
 import { BlogMusicProvider, useBlogMusicActions } from '../../blog-music'
 import type {
@@ -109,11 +110,7 @@ function readInitialDarkMode(): boolean {
   } catch {
     // Ignore storage access errors.
   }
-  try {
-    return Boolean(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches)
-  } catch {
-    return false
-  }
+  return true
 }
 
 function readIsDesktopRail(): boolean {
@@ -373,6 +370,7 @@ function BlogAppInner({
     getAudioFrame,
     activeVisualConfig,
     openDrawer,
+    immersionOpen,
     openManager
   } = useBlogMusicActions()
 
@@ -445,28 +443,12 @@ function BlogAppInner({
     }
   }, [route.kind])
 
-  // Follow system prefers-color-scheme changes if user has not manually chosen a theme yet
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const mql = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = (event: MediaQueryListEvent) => {
-      try {
-        if (globalThis.localStorage?.getItem(BLOG_THEME_STORAGE_KEY) !== null) return
-      } catch {
-        // Ignore storage errors.
-      }
-      setDarkMode(event.matches)
-    }
-    mql.addEventListener('change', onChange)
-    return () => mql.removeEventListener('change', onChange)
-  }, [])
-
   // Sync <meta name="theme-color"> with darkMode and restore '#ffffff' on unmount
   useEffect(() => {
     if (typeof document === 'undefined') return
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     if (!meta) return
-    meta.setAttribute('content', darkMode ? '#111113' : '#ffffff')
+    meta.setAttribute('content', darkMode ? '#0b0c0e' : '#ffffff')
     return () => {
       meta.setAttribute('content', '#ffffff')
     }
@@ -1088,14 +1070,14 @@ function BlogAppInner({
         data-blog-theme={darkMode ? 'dark' : 'light'}
         style={ambientThemeStyle}
       >
-        <BlogAmbientBackdrop
+        {!immersionOpen && <BlogAmbientBackdrop
           mode={ambientMode}
           active={ambientActive}
           darkMode={darkMode}
           palette={palette}
           getAudioFrame={getAudioFrame}
           visualConfig={activeVisualConfig}
-        />
+        />}
 
         <div className="blog-bento-stage">
           {isDesktopRail && (
