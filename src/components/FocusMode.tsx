@@ -1,3 +1,4 @@
+import { useDialog } from '../dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addChinaDays, chinaToday, plannedDateLabel, plannedState, smartPriority } from '../china-date'
 import { itemAgeLabel } from '../item-age'
@@ -110,6 +111,13 @@ export function FocusMode({
   </div>
 
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const dialog = useDialog(() => {
+    if (!hasBlockingOverlay(rootRef.current)) onClose()
+  }, false)
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    rootRef.current = node
+    return dialog(node)
+  }, [dialog])
 
   const foundIndex = ordered.findIndex((entry) => entry.id === activeId)
   const activeIndex = foundIndex >= 0 ? foundIndex : 0
@@ -231,11 +239,6 @@ export function FocusMode({
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-        return
-      }
 
       if (isEditable(event.target) || !item) return
 
@@ -291,7 +294,7 @@ export function FocusMode({
 
   if (!item) {
     return (
-      <div ref={rootRef} className="focus-mode" role="dialog" aria-modal="true" aria-label="晚间处理模式">
+      <div ref={attach} className="focus-mode" role="dialog" aria-modal="true" aria-label="晚间处理模式">
         <section className="focus-empty">
           <div className="focus-empty-icon" aria-hidden="true">
             <AppIcon name="checkCircle" size={28} />
@@ -322,7 +325,7 @@ export function FocusMode({
   const counterDigits = Math.max(2, String(ordered.length).length)
 
   return (
-    <div ref={rootRef} className="focus-mode" role="dialog" aria-modal="true" aria-label="晚间处理模式">
+    <div ref={attach} className="focus-mode" role="dialog" aria-modal="true" aria-label="晚间处理模式">
       <header className="focus-header">
         <div className="focus-brand">
           <BrandMark size={22} />

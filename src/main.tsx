@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt'
 import { ToastHost } from './components/Toast'
-import { registerPwa } from './pwa'
+import { registerPwa, restoreUpdate } from './pwa'
 import './styles.css'
 import './exhibition.css'
 
@@ -20,6 +20,7 @@ window.addEventListener('vite:preloadError', (event) => {
   window.location.reload()
 })
 
+restoreUpdate()
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
     <ToastHost />

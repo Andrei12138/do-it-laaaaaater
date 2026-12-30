@@ -7,7 +7,7 @@
 @property --accent {
   syntax: '<color>';
   inherits: true;
-  initial-value: #4d49fc;
+  initial-value: #5953cf;
 }
 
 @property --accent-hover {
@@ -19,13 +19,13 @@
 @property --accent-soft {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(77, 73, 252, 0.08);
+  initial-value: rgba(89, 83, 207, 0.08);
 }
 
 @property --blog-link {
   syntax: '<color>';
   inherits: true;
-  initial-value: #4d49fc;
+  initial-value: #5953cf;
 }
 
 @property --blog-link-hover {
@@ -37,7 +37,7 @@
 @property --blog-link-soft {
   syntax: '<color>';
   inherits: true;
-  initial-value: rgba(77, 73, 252, 0.08);
+  initial-value: rgba(89, 83, 207, 0.08);
 }
 
 /* --------------------------------------------------------------------------
@@ -161,7 +161,7 @@
    -------------------------------------------------------------------------- */
 
 .blog-ambient-layer {
-  --ambient-glow-a: 77, 73, 252;
+  --ambient-glow-a: 89, 83, 207;
   --ambient-glow-b: 147, 51, 234;
   --ambient-glow-c: 56, 189, 248;
 
@@ -1278,7 +1278,7 @@
    -------------------------------------------------------------------------- */
 
 .blog-immersion-stage {
-  --immersion-glow-a: 77, 73, 252;
+  --immersion-glow-a: 89, 83, 207;
   --immersion-glow-b: 99, 102, 241;
   --immersion-glow-c: 56, 189, 248;
 
@@ -1948,7 +1948,7 @@
 .blog-emoji-tab.is-active {
   background: var(--blog-surface, #ffffff);
   border-color: var(--blog-divider, rgba(0, 0, 0, 0.10));
-  color: var(--blog-link, #4d49fc);
+  color: var(--blog-link, #5953cf);
   font-weight: 600;
 }
 
@@ -1971,7 +1971,7 @@
 }
 
 .blog-emoji-search:focus-within {
-  border-color: var(--blog-link, #4d49fc);
+  border-color: var(--blog-link, #5953cf);
   background: var(--blog-surface, #ffffff);
 }
 
@@ -2007,7 +2007,7 @@ input.blog-emoji-search {
 
 input.blog-emoji-search:focus {
   outline: none;
-  border-color: var(--blog-link, #4d49fc);
+  border-color: var(--blog-link, #5953cf);
   background: var(--blog-surface, #ffffff);
 }
 
@@ -2073,8 +2073,8 @@ input.blog-emoji-search:focus {
 }
 
 .blog-emoji-cell:hover {
-  background: var(--blog-link-soft, rgba(77, 73, 252, 0.08));
-  border-color: rgba(var(--blog-link-rgb, 77, 73, 252), 0.24);
+  background: var(--blog-link-soft, rgba(89, 83, 207, 0.08));
+  border-color: rgba(var(--blog-link-rgb, 89, 83, 207), 0.24);
   transform: scale(1.1);
 }
 
@@ -2139,7 +2139,7 @@ input.blog-emoji-search:focus {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--blog-link, #4d49fc);
+  color: var(--blog-link, #5953cf);
   font-weight: 500;
 }
 

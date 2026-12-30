@@ -1,3 +1,4 @@
+import { coverPreview } from './cover'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   createBlogComment,
@@ -372,7 +373,7 @@ export function BlogMomentCard({
             >
               <div className="blog-share-thumb">
                 {post.coverUrl ? (
-                  <img src={post.coverUrl} alt={post.title || '文章封面'} loading="lazy" />
+                  <img src={coverPreview(post.coverUrl)} width={76} height={76} decoding="async" alt={post.title || '文章封面'} loading="lazy" />
                 ) : (
                   <AppIcon name="book" size={26} />
                 )}
@@ -459,7 +460,7 @@ export function BlogMomentCard({
               >
                 <div className="blog-share-thumb">
                   {post.linkCard.image ? (
-                    <img src={post.linkCard.image} alt={post.linkCard.title} loading="lazy" />
+                    <img src={post.linkCard.image} width={76} height={76} alt={post.linkCard.title} loading="lazy" />
                   ) : (
                     <AppIcon name="link" size={22} />
                   )}

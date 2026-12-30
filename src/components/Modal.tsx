@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from 'react'
+import { useDialog } from '../dialog'
+import type { ReactNode } from 'react'
 import { AppIcon } from './AppIcon'
 
 export function Modal({
@@ -12,25 +13,14 @@ export function Modal({
   wide?: boolean
   children: ReactNode
 }) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = prevOverflow
-    }
-  }, [onClose])
+  const dialog = useDialog(onClose)
 
   return (
     <div className="fig-modal-backdrop" role="presentation" onMouseDown={(e) => {
       if (e.target === e.currentTarget) onClose()
     }}>
       <section
-        role="dialog"
+        ref={dialog} data-watch-edits="" role="dialog"
         aria-modal="true"
         aria-label={title}
         className={wide ? 'fig-modal fig-modal-wide' : 'fig-modal'}

@@ -1,3 +1,4 @@
+body:has(.blog-root[data-blog-theme=dark]),
 body:has(.fig-app) {
   color-scheme:dark;
   --bg-canvas:#0b0c0e;
@@ -17,6 +18,7 @@ body:has(.fig-app) {
   background:var(--bg-canvas);
   font-variant-numeric:tabular-nums;
 }
+body:has(.blog-root[data-blog-theme=light]),
 body:has([data-desk=light]) {
   color-scheme:light;
   --bg-canvas:#f5f4f0;
@@ -129,4 +131,17 @@ body:has(.fig-app) .focus-mode {background:var(--bg-canvas);color:var(--text-pri
   .focus-mode .focus-primary-actions .btn {min-height:44px;padding:6px 10px}
   .focus-mode .focus-counter {display:none}
   .focus-mode .focus-header {flex-wrap:wrap}
+}
+
+body :is(.pwa-update-banner,.fig-modal,.fig-modal-header,.fig-sheet,.fig-toast-stack .fig-toast) {
+  background:var(--bg-surface);
+  color:var(--text-primary);
+  border-color:var(--border-input);
+}
+body .pwa-update-text strong {color:var(--text-primary)}
+body .pwa-update-text span {color:var(--text-muted)}
+body .pwa-update-actions .btn-primary {background:#5953cf;color:#fff}
+@media(max-width:520px) {
+  .pwa-update-banner {flex-wrap:wrap}
+  .pwa-update-actions {margin-left:auto}
 }

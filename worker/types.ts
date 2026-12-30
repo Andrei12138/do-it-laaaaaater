@@ -1,4 +1,5 @@
 export interface Env {
+  BLOG_WRITE_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> }
   DB: D1Database
   IMAGES: R2Bucket
   ASSETS: Fetcher

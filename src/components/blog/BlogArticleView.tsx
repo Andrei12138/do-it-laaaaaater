@@ -1,3 +1,4 @@
+import { coverPreview } from './cover'
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { formatArticleDateTime, toggleBlogPostLike } from '../../blog-api'
 import { formatMomentText, renderArticleMarkdown, type TocHeading } from '../../blog-markdown'
@@ -519,15 +520,15 @@ export function BlogArticleView({
             </div>
 
             {post.coverUrl && (
-              <img
-                src={post.coverUrl}
-                alt={post.title || '文章封面'}
-                className="blog-article-cover"
-                style={{ cursor: 'zoom-in' }}
-                onClick={() =>
-                  onOpenLightbox([{ url: post.coverUrl!, alt: post.title || '文章封面' }], 0)
-                }
-              />
+              <button
+                type="button"
+                className="article-cover-button"
+                aria-label="放大文章封面"
+                onClick={() => onOpenLightbox([{ url: post.coverUrl!, alt: post.title || '文章封面' }], 0)}
+              >
+                <img className="blog-article-cover" src={coverPreview(post.coverUrl)}
+                  width={1200} height={630} fetchPriority="high" alt={post.title || '文章封面'} />
+              </button>
             )}
 
             {(meta.video || meta.music) && (

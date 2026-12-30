@@ -421,6 +421,7 @@ function createWorkerGifAndSettingsTestEnv() {
         return null
       },
       async all<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
+        if (normalized.startsWith('SELECT COUNT(*) AS total FROM blog_posts')) return { results: [{ total: 0 } as T] }
         if (normalized.includes('FROM blog_posts WHERE user_id = ?')) return { results: posts as T[] }
         if (normalized.includes('FROM blog_pages WHERE user_id = ?')) {
           return { results: [...pageRows.values()].filter((r) => r.user_id === bound[0]) as unknown as T[] }

@@ -444,14 +444,14 @@ function BlogAppInner({
     }
   }, [route.kind])
 
-  // Sync <meta name="theme-color"> with darkMode and restore '#ffffff' on unmount
+  // Sync <meta name="theme-color"> with darkMode and restore '#f5f4f0' on unmount
   useEffect(() => {
     if (typeof document === 'undefined') return
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     if (!meta) return
-    meta.setAttribute('content', darkMode ? '#0b0c0e' : '#ffffff')
+    meta.setAttribute('content', darkMode ? '#0b0c0e' : '#f5f4f0')
     return () => {
-      meta.setAttribute('content', '#ffffff')
+      meta.setAttribute('content', '#f5f4f0')
     }
   }, [darkMode])
 

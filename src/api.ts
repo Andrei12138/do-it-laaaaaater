@@ -1,3 +1,4 @@
+import { watchUpload } from './pwa'
 import { ApiRequestError, errorMessage } from './api-error'
 import { enrichFormDataWithThumbs } from './image-thumb'
 import {
@@ -18,6 +19,11 @@ export { readCachedAuthStatus, readCachedSnapshot }
 export const isCloudMode = false
 
 async function sendRemote<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const send = () => sendRemoteBody<T>(path, options)
+  return options.body instanceof FormData ? watchUpload(send) : send()
+}
+
+async function sendRemoteBody<T>(path: string, options: RequestInit): Promise<T> {
   const headers = new Headers(options.headers)
   let body = options.body
   if (body instanceof FormData) {

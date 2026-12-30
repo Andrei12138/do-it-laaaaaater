@@ -1,3 +1,5 @@
+import { useUpdateActivity } from '../../pwa'
+import { useDialog } from '../../dialog'
 import { blogDraftKey, importVisibility } from '../../draft-store'
 import {
   useCallback,
@@ -719,22 +721,8 @@ export function BlogComposerModal({
   }, [open, activeAttachTab, tracksLoaded, tracksLoading])
 
   // Escape key & body scroll lock
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) {
-        event.preventDefault()
-        attemptClose()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = prevOverflow
-    }
-  }, [open, busy, attemptClose])
+  useUpdateActivity('editing', open && isDirty)
+  const dialog = useDialog(() => { if (!busy) attemptClose() })
 
   // Lazy-load reading list items when import picker opens
   useEffect(() => {
@@ -1924,7 +1912,7 @@ export function BlogComposerModal({
       }}
     >
       <section
-        role="dialog"
+        ref={dialog} role="dialog"
         aria-modal="true"
         aria-label={isEditing ? '编辑内容' : type === 'article' ? '写长文章' : '发朋友圈动态'}
         className={`blog-composer-modal${type === 'article' ? ' is-article' : ''}`}
@@ -2636,7 +2624,7 @@ export function BlogComposerModal({
                     type="checkbox"
                     checked={isPinned}
                     onChange={(e) => setIsPinned(e.target.checked)}
-                    style={{ accentColor: '#4d49fc', width: 15, height: 15, cursor: 'pointer' }}
+                    style={{ accentColor: 'var(--blog-link)', width: 15, height: 15, cursor: 'pointer' }}
                   />
                   <AppIcon name="pin" size={13} />
                   <span>置顶展示</span>

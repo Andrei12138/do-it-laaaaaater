@@ -1,3 +1,4 @@
+import { watchUpload } from './pwa'
 import { ApiRequestError } from './api-error'
 import { enrichFormDataWithThumbs } from './image-thumb'
 import type {
@@ -175,6 +176,11 @@ export function saveVisitorProfile(profile: Partial<BlogVisitorProfile>): BlogVi
 }
 
 export async function blogRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const send = () => blogRequestBody<T>(path, options)
+  return options.body instanceof FormData ? watchUpload(send) : send()
+}
+
+async function blogRequestBody<T>(path: string, options: RequestInit): Promise<T> {
   const headers = new Headers(options.headers)
   if (!headers.has('X-Blog-Visitor')) {
     headers.set('X-Blog-Visitor', getBlogVisitorId())

@@ -1,3 +1,4 @@
+import { attachDialog } from '../dialog'
 import {
   useEffect,
   useId,
@@ -142,29 +143,10 @@ export function SchedulePicker({
       preferred?.focus()
     })
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = focusableElements(panel)
-      if (!focusable.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
+    const detach = attachDialog(panel, onClose, false)
     return () => {
       window.cancelAnimationFrame(frame)
-      document.removeEventListener('keydown', handleKeyDown)
+      detach()
       if (anchor?.isConnected) anchor.focus()
     }
   }, [anchor, onClose, open])

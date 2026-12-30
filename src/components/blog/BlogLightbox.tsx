@@ -1,3 +1,4 @@
+import { useDialog } from '../../dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../AppIcon'
@@ -19,6 +20,7 @@ function clampIndex(idx: number, length: number): number {
 }
 
 export function BlogLightbox({ images, index, onClose }: BlogLightboxProps) {
+  const dialog = useDialog(onClose)
   const [cur, setCur] = useState(() => clampIndex(index, images.length))
   const [zoomed, setZoomed] = useState(false)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
@@ -44,14 +46,9 @@ export function BlogLightbox({ images, index, onClose }: BlogLightboxProps) {
 
   useEffect(() => {
     if (images.length === 0) return
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-      } else if (event.key === 'ArrowLeft') {
+      if (event.key === 'ArrowLeft') {
         event.preventDefault()
         goPrev()
       } else if (event.key === 'ArrowRight') {
@@ -62,7 +59,6 @@ export function BlogLightbox({ images, index, onClose }: BlogLightboxProps) {
 
     window.addEventListener('keydown', onKeyDown)
     return () => {
-      document.body.style.overflow = prevOverflow
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [images.length, onClose, goPrev, goNext])
@@ -93,7 +89,7 @@ export function BlogLightbox({ images, index, onClose }: BlogLightboxProps) {
   const content = (
     <div
       className="blog-lightbox"
-      role="dialog"
+      ref={dialog} role="dialog"
       aria-modal="true"
       aria-label="图片预览"
       onClick={(event) => {

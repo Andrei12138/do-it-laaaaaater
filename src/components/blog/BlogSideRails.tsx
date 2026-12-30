@@ -784,7 +784,7 @@ function MusicRailWidget({ isOwner }: BlogSideRailDataProps) {
 
       <button
         type="button"
-        className="blog-rail-music-lyrics"
+        className="blog-rail-music-lyrics" aria-live="off"
         onClick={openDrawer}
         title="点击展开同步歌词抽屉"
       >

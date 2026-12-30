@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { applyPwaUpdate, hasPwaUpdate, subscribePwaUpdate } from '../pwa'
+import { updateBlocked, useUpdateNotice, applyPwaUpdate, hasPwaUpdate, subscribePwaUpdate } from '../pwa'
 import { AppIcon } from './AppIcon'
 
 export function PwaUpdatePrompt() {
+  const notice = useUpdateNotice()
   const [visible, setVisible] = useState(hasPwaUpdate)
 
   useEffect(() => subscribePwaUpdate(() => setVisible(true)), [])
@@ -17,11 +18,11 @@ export function PwaUpdatePrompt() {
         </span>
         <div className="pwa-update-text">
           <strong>网页已有新版本</strong>
-          <span>刷新后即可使用，现有数据不会被清空。</span>
+          <span>{notice || '刷新后即可使用新版本。'}</span>
         </div>
       </div>
       <div className="pwa-update-actions">
-        <button type="button" className="btn btn-primary btn-sm" onClick={applyPwaUpdate}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={updateBlocked()} onClick={applyPwaUpdate}>
           立即更新
         </button>
         <button type="button" className="btn btn-subtle btn-sm" onClick={() => setVisible(false)}>

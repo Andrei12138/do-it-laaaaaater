@@ -8,7 +8,7 @@
   --blog-surface-translucent: rgb(18 20 24 / .89);
   --blog-text: #eceae4;
   --blog-text-secondary: #9aa0aa;
-  --blog-text-muted: #6c737f;
+  --blog-text-muted: #9299a4;
   --blog-divider: rgb(255 255 255 / .08);
 }
 .blog-root[data-blog-theme=light] {
@@ -18,6 +18,8 @@
   --blog-surface-subtle: #efeee9;
   --blog-surface-translucent: rgb(251 250 247 / .91);
   --blog-text: #191a1d;
+  --blog-text-secondary: #525760;
+  --blog-text-muted: #606570;
 }
 .blog-root, .blog-immersion-stage {
   font-variant-numeric: tabular-nums;
@@ -162,3 +164,20 @@
   .archive-month {margin-left:4px;padding-left:6px}
   .archive-month .blog-archive-date {width:46px;flex:0 0 46px}
 }
+
+.article-cover-button {
+  display:block;
+  width:100%;
+  margin:20px 0 24px;
+  padding:0;
+  background:transparent;
+  border:0;
+  border-radius:12px;
+  cursor:zoom-in;
+}
+.article-cover-button .blog-article-cover {margin:0;height:auto;aspect-ratio:1200/630}
+.blog-root :is(.blog-settings-modal,.blog-composer-modal,.blog-modal-header,.blog-modal-footer,.blog-p2-manager-modal) {
+  background:var(--blog-surface);
+  color:var(--blog-text);
+}
+.blog-root button:focus-visible {outline:2px solid var(--blog-link);outline-offset:2px}

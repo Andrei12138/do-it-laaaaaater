@@ -26,9 +26,9 @@
   --blog-border-strong: #000000;
 
   --on-accent: #fff;
-  --blog-link: #4d49fc;
+  --blog-link: #5953cf;
   --blog-link-hover: #3c38e0;
-  --blog-link-rgb: 77, 73, 252;
+  --blog-link-rgb: 89, 83, 207;
   --blog-link-soft: rgba(var(--blog-link-rgb), 0.08);
   --blog-link-soft-hover: rgba(var(--blog-link-rgb), 0.14);
 
@@ -158,10 +158,10 @@
 }
 
 .blog-theme-scope {
-  --blog-link: #4d49fc;
+  --blog-link: #5953cf;
   --blog-link-hover: #3c38e0;
-  --blog-link-rgb: 77, 73, 252;
-  --blog-link-soft: rgba(77, 73, 252, 0.08);
+  --blog-link-rgb: 89, 83, 207;
+  --blog-link-soft: rgba(89, 83, 207, 0.08);
   transition:
     --blog-link 600ms ease,
     --blog-link-hover 600ms ease,
@@ -663,7 +663,7 @@
   position: relative;
   height: 300px;
   border-radius: var(--blog-radius-md) var(--blog-radius-md) 0 0;
-  background: linear-gradient(135deg, #1b1d28 0%, #2a2c44 48%, #4d49fc 100%);
+  background: linear-gradient(135deg, #1b1d28 0%, #2a2c44 48%, #5953cf 100%);
   overflow: visible;
   user-select: none;
 }
@@ -3284,7 +3284,7 @@ img.blog-share-thumb {
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--blog-divider);
-  background: linear-gradient(135deg, #1b1d28 0%, #2a2c44 50%, #4d49fc 100%);
+  background: linear-gradient(135deg, #1b1d28 0%, #2a2c44 50%, #5953cf 100%);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -159,8 +159,25 @@ export function extensionFor(mimeType: string): string {
   return 'webp'
 }
 
-async function readJson(request: Request): Promise<Record<string, unknown>> {
-  const text = await request.text()
+export async function readJson(request: Request): Promise<Record<string, unknown>> {
+  const max = /\/(comments|likes?|unlock)\/?$/.test(new URL(request.url).pathname) ? 64 * 1024 : 8 * 1024 * 1024
+  if (Number(request.headers.get('content-length')) > max) throw new ApiError(413, '提交内容过大')
+  if (!request.body) return {}
+  const reader = request.body.getReader()
+  const decoder = new TextDecoder()
+  let bytes = 0
+  let text = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    bytes += value.byteLength
+    if (bytes > max) {
+      void reader.cancel().catch(() => {})
+      throw new ApiError(413, '提交内容过大')
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+  text += decoder.decode()
   if (!text.trim()) return {}
   try {
     const parsed = JSON.parse(text)
@@ -223,7 +240,27 @@ function recordRateLimitHit(
   })
 }
 
-// --- Pure exported helpers ---
+// Keep the local policy active even during binding failures.
+export async function limitBlogWrite(env: Env, action: 'unlock' | 'comment' | 'like', key: string) {
+  const [store, limit, windowMs, message] = ({
+    unlock: [unlockAttempts, UNLOCK_RATE_LIMIT, UNLOCK_RATE_WINDOW_MS, '尝试次数过多，请 15 分钟后再试'],
+    comment: [commentAttempts, COMMENT_RATE_LIMIT, COMMENT_RATE_WINDOW_MS, '评论过于频繁，请稍后再试'],
+    like: [likeAttempts, LIKE_RATE_LIMIT, LIKE_RATE_WINDOW_MS, '操作过于频繁，请稍后再试']
+  } as const)[action]
+  checkRateLimit(store, key, limit, message)
+  // Failed unlocks are counted by the password verifier.
+  if (action !== 'unlock') recordRateLimitHit(store, key, windowMs)
+  const binding = env.BLOG_WRITE_LIMITER
+  if (!binding) return
+  let allowed: boolean
+  try {
+    allowed = (await binding.limit({ key: action + ':' + key })).success
+  } catch {
+    return
+  }
+  if (!allowed) throw new ApiError(429, message)
+}
+
 
 export function generateShortId(length = 8): string {
   const safeLength = Math.max(4, Math.min(32, Math.floor(length)))
@@ -1758,6 +1795,19 @@ interface QueryBlogPostsOptions {
   queryNeedle?: string
 }
 
+export async function feedPage(db: Env['DB'], where: string[], values: Array<string | number>, limit: number, offset: number) {
+  const from = 'FROM blog_posts WHERE ' + where.join(' AND ')
+  const [count, rows] = await db.batch<Row>([
+    db.prepare('SELECT COUNT(*) AS total ' + from).bind(...values),
+    db.prepare('SELECT id ' + from + ' ORDER BY is_pinned DESC, published_at DESC, created_at DESC, rowid ASC LIMIT ? OFFSET ?')
+      .bind(...values, limit + 1, offset)
+  ])
+  const ids = rows.results.map(row => String(row.id))
+  const hasMore = ids.length > limit
+  if (hasMore) ids.pop()
+  return { pageIds: ids, total: Number(count.results[0].total), hasMore }
+}
+
 async function queryBlogPostsPage(
   env: Env,
   request: Request,
@@ -1797,26 +1847,22 @@ async function queryBlogPostsPage(
     bindings.push(categoryFilter)
   }
 
-  let matchedIds: string[] = []
+  const start = (page - 1) * limit
+  let pageIds: string[]
+  let total: number
+  let hasMore: boolean
   const lockedById = new Map<string, boolean>()
-
   if (!queryNeedle) {
-    // Lightweight index scan: NO content / images_json / metadata_json / link_card_json fetched
-    const metaRes = await env.DB.prepare(
-      `SELECT id, tags_json FROM blog_posts WHERE ${whereParts.join(' AND ')} ORDER BY is_pinned DESC, published_at DESC, created_at DESC`
-    )
-      .bind(...bindings)
-      .all<Row>()
-
-    const needleTag = tagFilter.toLocaleLowerCase('zh-CN')
-    for (const row of metaRes.results) {
-      if (needleTag) {
-        const tags = parseTagsColumn(row.tags_json)
-        if (!tags.some((t) => t.toLocaleLowerCase('zh-CN') === needleTag)) continue
-      }
-      matchedIds.push(String(row.id))
+    if (tagFilter) {
+      whereParts.push("EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(tags_json) THEN tags_json ELSE '[]' END) WHERE lower(trim(value)) = lower(?))")
+      bindings.push(tagFilter)
     }
+    const result = await feedPage(env.DB, whereParts, bindings, limit, start)
+    pageIds = result.pageIds
+    total = result.total
+    hasMore = result.hasMore
   } else {
+    const matchedIds: string[] = []
     // Fallback when q search needs content LIKE ?
     const escapedLike = `%${queryNeedle.replace(/[\\%_]/g, '\\$&')}%`
     const searchWhere = [
@@ -1853,11 +1899,10 @@ async function queryBlogPostsPage(
         matchedIds.push(String(row.id))
       }
     }
+    total = matchedIds.length
+    pageIds = matchedIds.slice(start, start + limit)
+    hasMore = start + limit < total
   }
-
-  const total = matchedIds.length
-  const start = (page - 1) * limit
-  const pageIds = matchedIds.slice(start, start + limit)
 
   if (!pageIds.length) {
     return { posts: [], total, hasMore: false, page, limit }
@@ -1908,7 +1953,7 @@ async function queryBlogPostsPage(
   return {
     posts,
     total,
-    hasMore: start + posts.length < total,
+    hasMore,
     page,
     limit
   }
@@ -2331,7 +2376,7 @@ async function handleBlogApiInner(
 
   // 2. GET /api/blog/posts (public) & 11c. POST /api/blog/posts (owner)
   if (path === '/api/blog/posts' && method === 'GET') {
-    const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1)
+    const page = Math.min(2147483647, Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1))
     const rawLimit = Number.parseInt(url.searchParams.get('limit') || '20', 10) || 20
     const limit = Math.max(1, Math.min(50, rawLimit))
 
@@ -2455,7 +2500,7 @@ async function handleBlogApiInner(
 
     const ip = request.headers.get('cf-connecting-ip') || 'local'
     const rateKey = `${ip}:${String(post.short_id)}`
-    checkRateLimit(unlockAttempts, rateKey, UNLOCK_RATE_LIMIT, '尝试次数过多，请 15 分钟后再试')
+    await limitBlogWrite(env, 'unlock', rateKey)
 
     const body = await readJson(request)
     const visitorKey = await resolveVisitorKey(request, auth.isOwner, auth.owner.id)
@@ -2490,8 +2535,7 @@ async function handleBlogApiInner(
 
     if (!auth.isOwner) {
       const ip = request.headers.get('cf-connecting-ip') || 'local'
-      checkRateLimit(likeAttempts, ip, LIKE_RATE_LIMIT, '操作过于频繁，请稍后再试')
-      recordRateLimitHit(likeAttempts, ip, LIKE_RATE_WINDOW_MS)
+      await limitBlogWrite(env, 'like', ip)
     }
 
     const body = await readJson(request)
@@ -2557,8 +2601,7 @@ async function handleBlogApiInner(
 
     if (!auth.isOwner) {
       const ip = request.headers.get('cf-connecting-ip') || 'local'
-      checkRateLimit(commentAttempts, ip, COMMENT_RATE_LIMIT, '评论过于频繁，请稍后再试')
-      recordRateLimitHit(commentAttempts, ip, COMMENT_RATE_WINDOW_MS)
+      await limitBlogWrite(env, 'comment', ip)
     }
 
     const body = await readJson(request)
@@ -2857,8 +2900,7 @@ async function handleBlogApiInner(
 
     if (!auth.isOwner) {
       const ip = request.headers.get('cf-connecting-ip') || 'local'
-      checkRateLimit(likeAttempts, ip, LIKE_RATE_LIMIT, '操作过于频繁，请稍后再试')
-      recordRateLimitHit(likeAttempts, ip, LIKE_RATE_WINDOW_MS)
+      await limitBlogWrite(env, 'like', ip)
     }
 
     const visitorKey = await resolveVisitorKey(request, auth.isOwner, auth.owner.id)
@@ -3355,8 +3397,8 @@ async function handleBlogApiInner(
         siteName: metadata.siteName
       }
       return json(card)
-    } catch (error) {
-      throw new ApiError(422, error instanceof Error ? error.message : '无法读取网页信息')
+    } catch {
+      throw new ApiError(422, '无法读取网页信息')
     }
   }
 
@@ -3533,10 +3575,7 @@ async function handleBlogApiInner(
     sanitizeWebsiteUrl,
     loadOwnerSettingsRow,
     defaultNickname: DEFAULT_SETTINGS.nickname,
-    checkCommentRateLimit: (ip: string) => {
-      checkRateLimit(commentAttempts, ip, COMMENT_RATE_LIMIT, '评论过于频繁，请稍后再试')
-      recordRateLimitHit(commentAttempts, ip, COMMENT_RATE_WINDOW_MS)
-    },
+    checkCommentRateLimit: (ip: string) => limitBlogWrite(env, 'comment', ip),
     scheduleMediaCleanup: (ownerId: string, candidateIds: Array<string | null | undefined>) => {
       const cleaned = candidateIds
         .map((id) => (typeof id === 'string' ? id.trim() : ''))

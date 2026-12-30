@@ -588,6 +588,7 @@ function createPhase2TestEnv() {
         return null
       },
       async all<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
+        if (normalized.startsWith('SELECT COUNT(*) AS total FROM blog_posts')) return { results: [{ total: 0 } as T] }
         if (normalized.startsWith('SELECT id FROM users')) {
           return { results: [{ id: owner.id } as unknown as T] }
         }

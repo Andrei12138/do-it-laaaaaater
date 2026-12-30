@@ -94,6 +94,7 @@ export function BlogCoverHeader({
             <img
               className="blog-cover-img"
               src={profile.coverUrl}
+              fetchPriority="high" width={1440} height={480}
               alt={`${displayName} 封面`}
             />
           ) : (

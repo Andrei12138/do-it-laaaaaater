@@ -1756,7 +1756,7 @@ export default {
             json({ error: error.message, details: error.details }, error.status)
           )
         }
-        const message = error instanceof Error ? error.message : '操作失败，请稍后重试'
+        const message = '操作失败，请稍后重试'
         console.error(error)
         return applyGlobalSecurityHeaders(json({ error: message }, 500))
       }

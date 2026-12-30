@@ -1,3 +1,4 @@
+import { useDialog } from '../dialog'
 import { DelayedSkeleton, Segment, segments, readPreference } from './Segments'
 import { submitBatches } from '../bulk'
 import {
@@ -301,14 +302,7 @@ function MobileBottomSheet({
   onClose: () => void
   children: ReactNode
 }) {
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose, open])
+  const dialog = useDialog(onClose)
 
   if (!open) return null
   return createPortal(
@@ -319,7 +313,7 @@ function MobileBottomSheet({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <section role="dialog" aria-modal="true" aria-label={title} className="fig-sheet">
+      <section ref={dialog} role="dialog" aria-modal="true" aria-label={title} className="fig-sheet">
         <div className="fig-sheet-handle" aria-hidden="true" />
         <header className="fig-sheet-header">
           <h2>{title}</h2>

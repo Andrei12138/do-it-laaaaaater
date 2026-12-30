@@ -1,3 +1,5 @@
+import { useUpdateActivity } from '../../pwa'
+import { useDialog } from '../../dialog'
 import { DelayedSkeleton } from '../Segments'
 import { sectionRequests, validCategory } from '../../blog-section'
 import {
@@ -775,22 +777,8 @@ function AboutPageEditorModal({
     setError('')
   }, [open, page])
 
-  useEffect(() => {
-    if (!open || typeof document === 'undefined') return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) {
-        event.preventDefault()
-        attemptClose()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = prevOverflow
-    }
-  }, [open, busy, attemptClose])
+  useUpdateActivity('editing', open && isDirty)
+  const dialog = useDialog(() => { if (!busy) attemptClose() })
 
   useEffect(() => {
     if (!open || !isDirty || typeof window === 'undefined') return
@@ -935,7 +923,7 @@ function AboutPageEditorModal({
         if (e.target === e.currentTarget && !busy) attemptClose()
       }}
     >
-      <section role="dialog" aria-modal="true" aria-label="编辑关于页" className="blog-composer-modal is-article">
+      <section ref={dialog} role="dialog" aria-modal="true" aria-label="编辑关于页" className="blog-composer-modal is-article">
         <form
           onSubmit={(e) => void handleSubmit(e)}
           style={{ display: 'flex', flexDirection: 'column', minHeight: 0, maxHeight: 'inherit', flex: 1 }}
@@ -1192,22 +1180,7 @@ function CatalogEditorModal({
     setError('')
   }, [open, editingItem, isEquip, defaultSortOrder])
 
-  useEffect(() => {
-    if (!open || typeof document === 'undefined') return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = prevOverflow
-    }
-  }, [open, busy, onClose])
+  const dialog = useDialog(() => { if (!busy) onClose() })
 
   const uploadCatalogImageFile = useCallback(async (file: File, fromPaste = false) => {
     setUploading(true)
@@ -1310,7 +1283,7 @@ function CatalogEditorModal({
         if (e.target === e.currentTarget && !busy) onClose()
       }}
     >
-      <section role="dialog" aria-modal="true" className="blog-settings-modal">
+      <section ref={dialog} data-watch-edits="" role="dialog" aria-modal="true" aria-label="编辑展品" className="blog-settings-modal">
         <form
           onSubmit={(e) => void handleSubmit(e)}
           style={{ display: 'flex', flexDirection: 'column', minHeight: 0, maxHeight: 'inherit', flex: 1 }}
@@ -1563,22 +1536,7 @@ function FriendEditorModal({
     setError('')
   }, [open, editingFriend, defaultSortOrder])
 
-  useEffect(() => {
-    if (!open || typeof document === 'undefined') return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = prevOverflow
-    }
-  }, [open, busy, onClose])
+  const dialog = useDialog(() => { if (!busy) onClose() })
 
   const uploadFriendAvatarFile = useCallback(async (file: File, fromPaste = false) => {
     setUploading(true)
@@ -1681,7 +1639,7 @@ function FriendEditorModal({
         if (e.target === e.currentTarget && !busy) onClose()
       }}
     >
-      <section role="dialog" aria-modal="true" className="blog-settings-modal">
+      <section ref={dialog} data-watch-edits="" role="dialog" aria-modal="true" aria-label="编辑友链" className="blog-settings-modal">
         <form
           onSubmit={(e) => void handleSubmit(e)}
           style={{ display: 'flex', flexDirection: 'column', minHeight: 0, maxHeight: 'inherit', flex: 1 }}

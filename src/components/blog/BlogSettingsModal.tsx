@@ -1,3 +1,4 @@
+import { useDialog } from '../../dialog'
 import { accentRoles } from '../../blog-ambient'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -195,22 +196,7 @@ export function BlogSettingsModal({ open, profile, onClose, onSaved }: BlogSetti
     void loadStorageUsage()
   }, [open, profile, loadStorageUsage])
 
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = prevOverflow
-    }
-  }, [open, busy, onClose])
+  const dialog = useDialog(() => { if (!busy) onClose() })
 
   const handleUploadCover = useCallback(async (file: File) => {
     setUploadingCover(true)
@@ -427,7 +413,7 @@ export function BlogSettingsModal({ open, profile, onClose, onSaved }: BlogSetti
         }
       }}
     >
-      <section role="dialog" aria-modal="true" aria-label="博客主页设置" className="blog-settings-modal">
+      <section ref={dialog} data-watch-edits="" role="dialog" aria-modal="true" aria-label="博客主页设置" className="blog-settings-modal">
         <form
           onSubmit={handleSubmit}
           style={{ display: 'flex', flexDirection: 'column', minHeight: 0, maxHeight: 'inherit', flex: 1 }}

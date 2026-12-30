@@ -28,7 +28,7 @@ export interface Phase2SharedHelpers {
   sanitizeWebsiteUrl: (input: unknown) => string
   loadOwnerSettingsRow: (env: Env, ownerId: string) => Promise<Row | null>
   defaultNickname: string
-  checkCommentRateLimit: (ip: string) => void
+  checkCommentRateLimit: (ip: string) => Promise<void>
   scheduleMediaCleanup: (ownerId: string, candidateIds: Array<string | null | undefined>) => void
   extractBlogMediaIdsFromText: (text: unknown) => string[]
   extractMediaIdFromBlogUrl: (rawUrl: unknown) => string | null
@@ -736,7 +736,7 @@ export async function handleBlogPhase2Api(
 
     if (!auth.isOwner) {
       const ip = request.headers.get('cf-connecting-ip') || 'local'
-      checkCommentRateLimit(ip)
+      await checkCommentRateLimit(ip)
     }
 
     const body = await readJson(request)

@@ -15,9 +15,9 @@
   --border-card: rgba(0, 0, 0, 0.09);
   --border-input: rgba(0, 0, 0, 0.18);
   --border-strong: #000000;
-  --accent: #4d49fc;
+  --accent: #5953cf;
   --accent-hover: #3c38e0;
-  --accent-soft: rgba(77, 73, 252, 0.08);
+  --accent-soft: rgba(89, 83, 207, 0.08);
   --danger: #e02424;
   --danger-soft: rgba(224, 36, 36, 0.08);
   --success: #16a34a;
@@ -541,7 +541,7 @@ img {
 .pill.is-accent {
   color: var(--accent);
   background: var(--accent-soft);
-  border-color: rgba(77, 73, 252, 0.18);
+  border-color: rgba(89, 83, 207, 0.18);
 }
 
 .pill.is-indigo.is-active,
@@ -577,7 +577,7 @@ img {
 .badge-indigo {
   color: var(--accent);
   background: var(--accent-soft);
-  border-color: rgba(77, 73, 252, 0.2);
+  border-color: rgba(89, 83, 207, 0.2);
 }
 
 .badge-muted {
@@ -626,7 +626,7 @@ img {
 .notice-info {
   color: var(--accent);
   background: var(--accent-soft);
-  border-color: rgba(77, 73, 252, 0.22);
+  border-color: rgba(89, 83, 207, 0.22);
 }
 
 .progress-bar {
@@ -1683,7 +1683,7 @@ img {
 
 .fig-gallery-card.is-selected {
   border-color: var(--accent);
-  background: rgba(77, 73, 252, 0.02);
+  background: rgba(89, 83, 207, 0.02);
 }
 
 .fig-gallery-card.is-completed {
@@ -2204,7 +2204,7 @@ img {
 
 .coverflow-float-actions > .btn-primary {
   flex: 0 0 auto;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 6px 16px -6px rgba(77, 73, 252, 0.55);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 6px 16px -6px rgba(89, 83, 207, 0.55);
 }
 
 .coverflow-float-tools {
@@ -4193,7 +4193,7 @@ img {
 .focus-secondary-actions .btn.is-active {
   color: var(--accent);
   background: var(--accent-soft);
-  border-color: rgba(77, 73, 252, 0.25);
+  border-color: rgba(89, 83, 207, 0.25);
 }
 
 .focus-shortcuts {
@@ -5215,7 +5215,7 @@ body:has(.blog-root[data-blog-theme='dark']) .pwa-update-text span {
   --pa-line: rgba(255, 255, 255, 0.14);
   background:
     radial-gradient(120% 80% at 80% 0%, color-mix(in srgb, var(--poster-accent) 22%, transparent), transparent 60%),
-    radial-gradient(90% 70% at 0% 100%, rgba(77, 73, 252, 0.14), transparent 70%),
+    radial-gradient(90% 70% at 0% 100%, rgba(89, 83, 207, 0.14), transparent 70%),
     #111114;
 }
 
@@ -5439,7 +5439,7 @@ html {
 }
 
 ::selection {
-  background: rgba(77, 73, 252, 0.16);
+  background: rgba(89, 83, 207, 0.16);
   color: inherit;
 }
 
@@ -5493,11 +5493,11 @@ textarea:focus-visible,
 }
 
 .btn-primary {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(77, 73, 252, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(89, 83, 207, 0.3);
 }
 
 .btn-primary:hover:not(:disabled) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px -6px rgba(77, 73, 252, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px -6px rgba(89, 83, 207, 0.6);
 }
 
 .btn-black {
@@ -5527,7 +5527,7 @@ textarea:focus-visible,
 .input:focus,
 .textarea:focus,
 .select:focus {
-  box-shadow: 0 0 0 3px rgba(77, 73, 252, 0.12);
+  box-shadow: 0 0 0 3px rgba(89, 83, 207, 0.12);
 }
 
 /* ---- Pills / chips ---- */
@@ -5867,7 +5867,7 @@ textarea:focus-visible,
 
 .fig-gallery-card.is-selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(77, 73, 252, 0.14);
+  box-shadow: 0 0 0 3px rgba(89, 83, 207, 0.14);
 }
 
 .fig-gallery-cover {
@@ -5979,7 +5979,7 @@ textarea:focus-visible,
 /* ---- Focus Mode ---- */
 .focus-mode {
   background-color: #ffffff;
-  background-image: radial-gradient(1200px 600px at 50% -10%, rgba(77, 73, 252, 0.05), transparent 60%);
+  background-image: radial-gradient(1200px 600px at 50% -10%, rgba(89, 83, 207, 0.05), transparent 60%);
   animation: fig-fade-in 0.28s var(--ease) both;
 }
 
