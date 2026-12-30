@@ -10,11 +10,22 @@ export const mixRgb = (from: Rgb, to: Rgb, amount: number): Rgb => [
   from[2] + (to[2] - from[2]) * amount
 ]
 
-export function stageColors({ palette, darkMode }: AmbientStageProps) {
+export function stageColors({ palette, darkMode, immersive }: AmbientStageProps) {
+  const base = rgb(darkMode ? '14, 14, 20' : '246, 246, 248')
+  function tone(value: string): Rgb {
+    const color = rgb(value)
+    const luma = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2]
+    const low = darkMode ? 0.22 : 0.36
+    const high = darkMode ? (immersive ? 0.72 : 0.56) : 0.8
+    const target = Math.min(high, Math.max(low, luma))
+    const muted = color.map(channel =>
+      Math.min(1, Math.max(0, target + (channel - luma) * (immersive ? 0.86 : 0.62)))
+    ) as Rgb
+    return mixRgb(base, muted, immersive ? 0.82 : 0.55)
+  }
   return {
-    glowA: rgb(palette.glowA), glowB: rgb(palette.glowB), glowC: rgb(palette.glowC),
-    accent: rgb(darkMode ? palette.accentDarkRgb : palette.accentLightRgb),
-    base: rgb(darkMode ? '14, 14, 20' : '246, 246, 248')
+    glowA: tone(palette.glowA), glowB: tone(palette.glowB), glowC: tone(palette.glowC),
+    accent: tone(darkMode ? palette.accentDarkRgb : palette.accentLightRgb), base
   }
 }
 
@@ -36,12 +47,12 @@ export function createStageColors(initial: AmbientStageProps) {
       return current = target
     }
     if (start === undefined) return current
-    const progress = (now - start) / 500
+    const progress = Math.max(0, now - start) / 500
     const blend = progress * progress * (3 - 2 * progress)
     return current = {
       glowA: mixRgb(from.glowA, target.glowA, blend), glowB: mixRgb(from.glowB, target.glowB, blend),
       glowC: mixRgb(from.glowC, target.glowC, blend), accent: mixRgb(from.accent, target.accent, blend),
-      base: target.base
+      base: mixRgb(from.base, target.base, blend)
     }
   }
 }
@@ -60,7 +71,6 @@ export function getStageColors(node: HTMLElement, initial: AmbientStageProps) {
 
 export function createStageMotion() {
   let frameMs = 0
-  let lastBeat = 0
   let impulse = 0
   let bass = 0
   let mid = 0
@@ -68,18 +78,19 @@ export function createStageMotion() {
   const output = { frameMs, impulse, bass, mid, treble }
   return (props: AmbientStageProps, elapsed: number, pace = 1, frameTime?: number) => {
     const frame = props.reducedMotion ? undefined : props.getAudioFrame?.(frameTime)
-    const decay = Math.exp(-elapsed / 56)
-    const boost = props.config.audioReactivity
-    const hasOnset = !!frame?.active && frame.beatPulse === 1 && frame.beatId !== lastBeat
-    if (frame) lastBeat = frame.beatId
-    if (!props.reducedMotion) {
-      frameMs += elapsed * pace * props.config.speed + (hasOnset ? 34 * boost : 0)
+    const boost = props.config.audioReactivity * (props.immersive ? 1 : 0.48)
+    const damp = (current: number, value: number) => {
+      const target = frame?.active ? value : 0
+      const tau = target > current ? (props.immersive ? 48 : 130) : (props.immersive ? 240 : 420)
+      return current + (target - current) * (1 - Math.exp(-elapsed / tau))
     }
-    impulse = frame?.active
-      ? Math.max(impulse * decay, frame.transient, frame.beatPulse) : 0
-    bass = frame?.active ? Math.max(bass * decay, frame.bass) : 0
-    mid = frame?.active ? Math.max(mid * decay, frame.mid) : 0
-    treble = frame?.active ? Math.max(treble * decay, frame.treble) : 0
+    impulse = damp(impulse, Math.max(frame?.transient ?? 0, frame?.beatPulse ?? 0))
+    bass = damp(bass, frame?.bass ?? 0)
+    mid = damp(mid, frame?.mid ?? 0)
+    treble = damp(treble, frame?.treble ?? 0)
+    if (!props.reducedMotion) {
+      frameMs += elapsed * pace * props.config.speed * (props.immersive ? 0.86 : 0.49) * (1 + impulse * boost * 0.22)
+    }
     output.frameMs = frameMs
     output.impulse = Math.min(1.65, impulse * boost)
     output.bass = bass * boost

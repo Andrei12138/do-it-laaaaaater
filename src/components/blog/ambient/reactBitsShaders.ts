@@ -868,3 +868,28 @@ void main() {
   vAlpha = 1.0 - smoothstep(0.0, 1.0, pow(perc, 0.3)) * uTaper;
   vIndex = perc;
 }`
+
+export const paletteFlow = `
+VARY vec2 vUv;
+uniform vec3 uGlowA, uGlowB, uGlowC, uBase;
+uniform float uTime, uAspect, uZoom, uBend;
+void main() {
+  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.) / uZoom;
+  float t = uTime * 0.24;
+  vec2 q = p + uBend * sin(3.1 * p.yx + vec2(t, -t));
+  q += 0.12 * cos(4.3 * q.yx + vec2(-t, t * 0.75));
+  float fold = sin(4.1 * q.y + 2.3 * q.x + t);
+  vec3 silk = mix(uGlowA, uGlowB, smoothstep(-0.9, 0.95, fold));
+  silk = mix(silk, uGlowC, smoothstep(-0.7, 1., cos(4.6 * q.x - q.y - t)));
+  PIXEL = vec4(mix(uBase, silk, 0.68 + 0.32 * sin(5. * q.y - 2. * q.x + t)), 1.);
+}`
+
+export const kawaseBlur = `
+VARY vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uStep;
+void main() {
+  vec2 d = uStep * vec2(1., -1.);
+  PIXEL = 0.25 * (SAMPLE(uSource, vUv + uStep) + SAMPLE(uSource, vUv - uStep)
+                + SAMPLE(uSource, vUv + d) + SAMPLE(uSource, vUv - d));
+}`

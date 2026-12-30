@@ -37,12 +37,25 @@ describe('ambient shader palette', () => {
     const after = stageColors(next)
     getStageColors(paper, initial)(initial, 100)
     const colors = getStageColors(reactBits, next)
-    expect(colors(next, 200)).toEqual({ ...before, base: after.base })
+    expect(colors(next, 200)).toEqual(before)
     expect(colors(next, 450)).toEqual({
       glowA: mixRgb(before.glowA, after.glowA, 0.5), glowB: mixRgb(before.glowB, after.glowB, 0.5),
-      glowC: mixRgb(before.glowC, after.glowC, 0.5), accent: mixRgb(before.accent, after.accent, 0.5), base: after.base
+      glowC: mixRgb(before.glowC, after.glowC, 0.5), accent: mixRgb(before.accent, after.accent, 0.5), base: mixRgb(before.base, after.base, 0.5)
     })
     expect(colors(next, 700)).toEqual(after)
+  })
+
+  it('keeps saturated covers closer to the page base in the feed', () => {
+    for (const darkMode of [true, false]) {
+      const feed = stageColors({ ...next, darkMode })
+      const stage = stageColors({ ...next, darkMode, immersive: true })
+      for (const key of ['glowA', 'glowB', 'glowC'] as const) {
+        const spread = (channels: number[]) => Math.max(...channels) - Math.min(...channels)
+        expect(spread(feed[key])).toBeLessThan(spread(stage[key]))
+        expect(Math.max(...feed[key])).toBeLessThan(1)
+        expect(Math.min(...feed[key])).toBeGreaterThan(0)
+      }
+    }
   })
 
   it('applies palette changes immediately with reduced motion', () => {
@@ -170,7 +183,7 @@ describe('AudioFrameAnalyzer', () => {
   it.each([
     ['kick', 2, 8, 'bass'],
     ['snare', 10, 105, 'mid']
-  ] as const)('locks to a %s on the first FFT frame and punches the renderer immediately', (_, start, end, band) => {
+  ] as const)('locks to a %s on the first FFT frame and starts a damped visual response', (_, start, end, band) => {
     expect(AUDIO_ANALYSER_SMOOTHING).toBe(0.16)
     const engine = new AudioFrameAnalyzer()
     const fft = new Uint8Array(BINS).fill(230, start, end)
@@ -184,16 +197,26 @@ describe('AudioFrameAnalyzer', () => {
     const props = { config, effect: config.effect, darkMode: false, palette: DEFAULT_AMBIENT_PALETTE,
       reducedMotion: false, getAudioFrame: () => engine.frame }
     const firstDraw = motion(props, 1000 / 120)
-    expect(firstDraw[band]).toBeCloseTo(firstBand * config.audioReactivity)
-    expect(firstDraw.impulse).toBe(config.audioReactivity)
-    expect(firstDraw.frameMs).toBeCloseTo(1000 / 120 + 34 * config.audioReactivity)
+    const attack = 1 - Math.exp(-(1000 / 120) / 130)
+    expect(firstDraw[band]).toBeCloseTo(firstBand * config.audioReactivity * 0.48 * attack, 6)
+    expect(firstDraw.impulse).toBeCloseTo(config.audioReactivity * 0.48 * attack, 6)
+    expect(firstDraw.frameMs).toBeLessThan(1000 / 120)
+    const stage = createStageMotion()({ ...props, immersive: true }, 1000 / 120)
+    expect(stage.impulse).toBeGreaterThan(firstDraw.impulse)
+    expect(stage.frameMs).toBeGreaterThan(firstDraw.frameMs)
 
     const next = engine.process(fft, null, SAMPLE_RATE, 1 / 120)
     expect(next.beatId).toBe(1)
     expect(next.transient).toBe(0)
     expect(firstBand / next[band]).toBeGreaterThan(0.90)
     const previousTime = firstDraw.frameMs
-    expect(motion(props, 1000 / 120).frameMs - previousTime).toBeCloseTo(1000 / 120)
+    const second = motion(props, 1000 / 120)
+    expect(second.frameMs - previousTime).toBeGreaterThan(0)
+    expect(second.frameMs - previousTime).toBeLessThan(1000 / 120)
+    const peak = second[band]
+    const paused = motion({ ...props, getAudioFrame: undefined }, 16)
+    expect(paused[band]).toBeLessThan(peak)
+    expect(paused[band]).toBeGreaterThan(peak * 0.9)
     const release = engine.process(new Uint8Array(BINS), null, SAMPLE_RATE, 1 / 60)
     expect(release[band] / firstBand).toBeGreaterThan(0.75)
     expect(release.transient).toBe(0)

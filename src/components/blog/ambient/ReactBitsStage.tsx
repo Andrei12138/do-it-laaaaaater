@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { AmbientStageProps } from '../BlogAmbientBackdrop'
 import {
-  aurora, chromeSim, chromeSlope, colorBends, iridescence, lightRays, liquidChrome, prism,
+  paletteFlow, kawaseBlur, aurora, chromeSim, chromeSlope, colorBends, iridescence, lightRays, liquidChrome, prism,
   screenVertex, shaderSource, threadsLine, threadsScreen, threadsVertex
 } from './reactBitsShaders'
 import { createStageMotion, getStageColors, type Rgb } from './stageMotion'
@@ -11,7 +11,7 @@ type Values = Record<string, number | number[]>
 type Motion = ReturnType<ReturnType<typeof createStageMotion>>
 type Scene = NonNullable<ReturnType<typeof createScene>>
 const fragments = {
-  threads: threadsScreen, iridescence, 'liquid-chrome': liquidChrome, aurora,
+  'mesh-gradient': kawaseBlur, threads: threadsScreen, iridescence, 'liquid-chrome': liquidChrome, aurora,
   'light-rays': lightRays, prism, 'color-bends': colorBends
 }
 
@@ -150,6 +150,8 @@ function createScene(gl: GL, gl2: WebGL2RenderingContext | null, id: AmbientStag
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     const screen = pass(fragment, screenVertex, derivatives)
+    const flow = effect === 'mesh-gradient'
+      ? { field: pass(paletteFlow), a: target(), b: target() } : null
     let threads: { linePass: Pass; target: Target } | undefined
     let ripple: { sim: Pass; slope: Pass; states: [Target, Target]; output: Target; index: number } | undefined
     let input: WebGLTexture | null = null
@@ -182,7 +184,7 @@ function createScene(gl: GL, gl2: WebGL2RenderingContext | null, id: AmbientStag
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, rampSize, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    return { screen, quad, lines, threads, input, ripple, allocate, dispose }
+    return { screen, flow, quad, lines, threads, input, ripple, allocate, dispose }
   } catch (error) {
     dispose()
     throw error
@@ -235,6 +237,10 @@ function uploadRamp(gl: GL, pixels: Uint8Array, colors: Rgb[]) {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, rampSize, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
 }
 
+function flowSize(width: number, height: number) {
+  return [Math.ceil(width / 5), Math.ceil(height / 5)] as const
+}
+
 function drawScene(gl: GL, scene: Scene, props: AmbientStageProps, motion: Motion,
   colors: ReturnType<ReturnType<typeof getStageColors>>, width: number, height: number,
   pointerX: number, pointerY: number, paletteChanged: boolean, ramp: Uint8Array) {
@@ -268,7 +274,7 @@ function drawScene(gl: GL, scene: Scene, props: AmbientStageProps, motion: Motio
     const across = height * c + width * Math.abs(s)
     setUniforms(gl, threads.linePass, {
       uTime: time, uResolution: resolution, uFrame: [(width * c + height * Math.abs(s)) * 1.03, across],
-      uAmplitude: 2.4 + 1.15 * intensity + 0.95 * impulse, uDistance: Math.min(1.1, 0.78 * zoom),
+      uAmplitude: 1.8 + 0.85 * intensity + 0.55 * impulse, uDistance: Math.min(1.1, 0.78 * zoom),
       uMouse: [x, y], uCount: lineCount, uThickness: 0.9 + 0.3 * intensity + 0.28 * treble,
       uSoftness: 0.6, uWaves: 1.8, uSplit: 0.05, uFray: 0.24, uSeed: 0.37,
       uTurn: [c, s], uPart: [pointerX * width * 0.42, pointerY * height * 0.42, 0.14 * impulse, across * 0.25],
@@ -283,6 +289,25 @@ function drawScene(gl: GL, scene: Scene, props: AmbientStageProps, motion: Motio
 
   gl.bindBuffer(gl.ARRAY_BUFFER, scene.quad)
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+  if (scene.flow) {
+    const { field, a, b } = scene.flow
+    const [w, h] = flowSize(width, height)
+    bind(a, null, w, h)
+    setUniforms(gl, field, {
+      uGlowA: glowA, uGlowB: glowB, uGlowC: glowC, uBase: colors.base,
+      uTime: time, uAspect: width / height, uZoom: zoom, uBend: 0.13 + 0.09 * intensity + 0.05 * bass
+    })
+    triangle()
+    // Three diagonal four-tap passes. Upsample only on the last pass.
+    for (const radius of [1.5, 3.5, 5.5]) {
+      const source = radius === 3.5 ? b : a
+      const dest = radius === 5.5 ? null : source === a ? b : a
+      bind(dest, source.texture, dest ? w : width, dest ? h : height)
+      setUniforms(gl, scene.screen, { uSource: 0, uStep: [radius / w, radius / h] })
+      triangle()
+    }
+    return
+  }
   if (ripple) {
     const front = ripple.states[ripple.index]
     const back = ripple.states[1 - ripple.index]
@@ -306,26 +331,26 @@ function drawScene(gl: GL, scene: Scene, props: AmbientStageProps, motion: Motio
     case 'iridescence': values = {
       uScale: zoom, uMouse: [x, y], uAmplitude: 0.12 + 0.08 * bass, uRotation: 0.12, uDetail: 8,
       uWarp: 0.9 + 0.2 * intensity + 0.21 * impulse, uHue: 0.18 * treble, uSaturation: 1,
-      uBrightness: light ? 1.17 : 0.96, uContrast: 1.18, uGrain: 0.04, uSeed: 0.31, uOpacity: 1,
+      uBrightness: light ? 1.17 : 0.96, uContrast: 0.86, uGrain: 0.012, uSeed: 0.31, uOpacity: 1,
       uField: 0, uStir: 0, uPointer: [x, y, props.reducedMotion ? 0 : 0.24], uSheen: 0.3,
       uSwirls: impulse ? [x, y, 0.42, 0.65 * impulse, ...emptySwirls.slice(4)] : emptySwirls
     }; break
     case 'liquid-chrome': values = {
-      uUnit: minSide * zoom, uAmplitude: 0.32 + 0.14 * intensity + 0.13 * impulse, uFrequency: [3, 2.8],
+      uUnit: minSide * zoom, uAmplitude: 0.22 + 0.09 * intensity + 0.13 * impulse, uFrequency: [3, 2.8],
       uDetail: 4, uSharpness: 1.7, uDepth: 1.1 + 0.32 * bass, uPresence: 1,
       uShift: [0.13 * pointerX, 0.1 * pointerY], uRoughness: 0.2, uExposure: light ? 1.37 : 0.92,
       uSlope: 0, uSlopeSize: ripple ? [gridSize, gridSize] : [1, 1], uRipple: ripple ? 3.5 : 0
     }; break
     case 'aurora': values = {
-      uTime: time * 2.2, uColorStops: auroraStops([glowA, glowB, glowC]), uAmplitude: 1.05 + 0.5 * intensity + 0.55 * impulse,
-      uBlend: 0.55, uHeight: 0.54 + 0.06 * bass, uScale: zoom, uGlow: 0.55 + 0.3 * treble,
+      uTime: time * 1.25, uColorStops: auroraStops([glowA, glowB, glowC]), uAmplitude: 1.05 + 0.5 * intensity + 0.55 * impulse,
+      uBlend: 0.78, uHeight: 0.54 + 0.06 * bass, uScale: zoom, uGlow: 0.55 + 0.3 * treble,
       uBrightness: 0.98 + 0.22 * intensity, uLayers: 3, uPointer: [pointerX * width / (2 * height), y, 0.26],
       uReveal: 1, uOpacity: 1, uLightMode: light
     }; break
     case 'light-rays': values = {
       uScale: 1, uSource: [width * 0.5, -0.09 * height], uAim: unitVector, uReach: Math.max(width, height),
       uSpread: 0.62 + 0.17 * scale, uLength: 3, uFade: 1.6, uSaturation: 1, uDensity: 1.15 + 0.18 * mid,
-      uSharpness: 0.45, uGlow: 0.42 + 0.3 * impulse, uHaze: 0.23, uAtmosphere: 0.28, uNoise: 0.02,
+      uSharpness: 0.23, uGlow: 0.42 + 0.3 * impulse, uHaze: 0.23, uAtmosphere: 0.28, uNoise: 0.02,
       uDistortion: 0.11 + 0.09 * bass, uIntensity: (light ? 1.32 : 1.22) + 0.5 * intensity + 0.45 * impulse,
       uIntro: [2.6, 1], uOpacity: 1
     }; break
@@ -336,7 +361,7 @@ function drawScene(gl: GL, scene: Scene, props: AmbientStageProps, motion: Motio
         uGlow: 0.85 + 0.36 * intensity + 0.34 * impulse, uColorFreq: 1.65 + 0.14 * treble,
         uCenterShift: 0.875, uInvBaseHalf: 1 / 2.75, uInvHeight: 1 / 3.5, uMinAxis: 2.75,
         uPxScale: 1 / (height * 0.36 * zoom), uPalette: 0, uUsePalette: 1,
-        uNoise: 0.007, uSaturation: 1.14, uNeutral: 0.35
+        uNoise: 0.007, uSaturation: 0.82, uNeutral: 0.35
       }; break
     }
     case 'color-bends': values = {
@@ -344,7 +369,7 @@ function drawScene(gl: GL, scene: Scene, props: AmbientStageProps, motion: Motio
       uColors: [...glowA, ...glowB, ...glowC, ...accent], uTransparent: 1, uScale: zoom,
       uFrequency: 1.15 + 0.12 * mid, uWarpStrength: 0.76 + 0.22 * intensity + 0.24 * impulse,
       uPointer: [pointerX, pointerY], uMouseInfluence: 0.22, uParallax: 0.22,
-      uNoise: 0.02, uIterations: 1, uIntensity: 1.35 + 0.28 * intensity + 0.14 * treble, uBandWidth: 3.2
+      uNoise: 0.02, uIterations: 1, uIntensity: 0.92 + 0.18 * intensity + 0.14 * treble, uBandWidth: 2.5
     }; break
     default: return
   }
@@ -399,6 +424,7 @@ export default function ReactBitsStage(props: AmbientStageProps) {
       const palette = colors(current, now)
       drawScene(gl, scene, current, sample, palette, canvas!.width, canvas!.height,
         current.reducedMotion ? 0 : pointerX, current.reducedMotion ? 0 : pointerY, palette !== previousColors, ramp)
+      if (!previousColors) current.onRecovered?.()
       previousColors = palette
       if (!current.reducedMotion) schedule()
       else previous = 0
@@ -415,7 +441,9 @@ export default function ReactBitsStage(props: AmbientStageProps) {
         canvas.width = targetWidth
         canvas.height = targetHeight
       }
-      if (scene.threads && !scene.allocate(scene.threads.target, targetWidth, targetHeight)) {
+      const flow = scene.flow
+      if ((flow && ![flow.a, flow.b].every(t => scene!.allocate(t, ...flowSize(targetWidth, targetHeight)))) ||
+          (scene.threads && !scene.allocate(scene.threads.target, targetWidth, targetHeight))) {
         scene.dispose()
         scene = null
         latest.current.onFallback?.()
@@ -429,7 +457,6 @@ export default function ReactBitsStage(props: AmbientStageProps) {
       catch (error) { console.warn(`Unable to initialize React Bits effect ${effect}`, error) }
       previousColors = undefined
       if (!scene) { latest.current.onFallback?.(); return }
-      latest.current.onRecovered?.()
       resize()
     }
     function lost(event: Event) {

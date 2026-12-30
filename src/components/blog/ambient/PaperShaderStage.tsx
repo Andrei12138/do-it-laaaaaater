@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   GrainGradientShapes, LiquidMetalShapes, ShaderFitOptions, ShaderMount, WarpPatterns,
   emptyPixel, getShaderNoiseTexture, godRaysFragmentShader, grainGradientFragmentShader,
-  liquidMetalFragmentShader, meshGradientFragmentShader, metaballsFragmentShader,
+  liquidMetalFragmentShader, metaballsFragmentShader,
   neuroNoiseFragmentShader, smokeRingFragmentShader, warpFragmentShader,
   type GodRaysUniforms, type GrainGradientUniforms, type LiquidMetalUniforms,
-  type MeshGradientUniforms, type MetaballsUniforms, type NeuroNoiseUniforms,
+  type MetaballsUniforms, type NeuroNoiseUniforms,
   type ShaderMountUniforms, type SmokeRingUniforms, type WarpUniforms
 } from '@paper-design/shaders'
 import type { AmbientStageProps } from '../BlogAmbientBackdrop'
@@ -23,8 +23,7 @@ const sizing = {
 }
 
 const designs = {
-  'mesh-gradient': { pace: 1, shader: meshGradientFragmentShader },
-  warp: { pace: 4, shader: warpFragmentShader },
+  warp: { pace: 1.45, shader: warpFragmentShader },
   'liquid-metal': { pace: 0.82, shader: liquidMetalFragmentShader },
   'god-rays': { pace: 0.87, shader: godRaysFragmentShader },
   'neuro-noise': { pace: 0.8, shader: neuroNoiseFragmentShader },
@@ -56,51 +55,46 @@ function uniformsFor(effect: PaperEffect, props: AmbientStageProps, motion: Moti
   const blobs = [...triad, rgba(accent)]
   const noise = { u_noiseTexture: images.noise }
   switch (effect) {
-    case 'mesh-gradient': return {
-      ...sizing, u_fit: ShaderFitOptions.cover, u_scale: size, u_colors: folds, u_colorsCount: folds.length,
-      u_distortion: 0.24 + 0.18 * intensity + 0.14 * impulse, u_swirl: 0.35 + 0.18 * mid,
-      u_grainMixer: 0, u_grainOverlay: 0
-    } satisfies MeshGradientUniforms
     case 'warp': return {
-      ...sizing, ...noise, u_fit: ShaderFitOptions.cover, u_scale: size, u_rotation: 18,
-      u_colors: folds, u_colorsCount: folds.length, u_shape: WarpPatterns.stripes,
-      u_shapeScale: 0.52, u_proportion: 0.48, u_softness: 0.055,
-      u_distortion: 0.04 + 0.15 * intensity + 0.12 * impulse,
-      u_swirl: 0.18 + 0.16 * bass, u_swirlIterations: 5
+      ...sizing, ...noise, u_fit: ShaderFitOptions.cover, u_scale: 3.4 * size, u_rotation: 18,
+      u_colors: folds, u_colorsCount: folds.length, u_shape: WarpPatterns.checks,
+      u_shapeScale: 0.68, u_proportion: 0.5, u_softness: 0.89,
+      u_distortion: 0.035 + 0.07 * intensity + 0.045 * impulse,
+      u_swirl: 0.12 + 0.07 * bass, u_swirlIterations: 2
     } satisfies WarpUniforms
     case 'liquid-metal': return {
       ...sizing, u_colorBack: clear, u_colorTint: rgba(mixRgb(mixRgb(glowA, glowB, 0.25 + 0.18 * mid), glowC, 0.18 + 0.12 * treble)), u_image: images.pixel, u_isImage: false,
-      u_shape: LiquidMetalShapes.diamond, u_scale: 0.82 * size, u_angle: 27, u_repetition: 3.2 + 1.1 * intensity,
-      u_softness: 0.025, u_contour: 0.18, u_shiftRed: 0.2 + 0.24 * Math.abs(glowB[0] - glowA[0]) + 0.3 * impulse,
+      u_shape: LiquidMetalShapes.diamond, u_scale: 0.82 * size, u_angle: 27, u_repetition: 1.8 + 0.55 * intensity,
+      u_softness: 0.46, u_contour: 0.08, u_shiftRed: 0.2 + 0.24 * Math.abs(glowB[0] - glowA[0]) + 0.3 * impulse,
       u_shiftBlue: 0.24 + 0.26 * Math.abs(glowC[2] - glowA[2]) + 0.24 * treble,
       u_distortion: 0.14 + 0.17 * intensity + 0.22 * impulse + 0.06 * bass
     } satisfies LiquidMetalUniforms
     case 'god-rays': return {
-      ...sizing, ...noise, u_fit: ShaderFitOptions.cover, u_scale: size, u_offsetY: -0.13,
+      ...sizing, ...noise, u_fit: ShaderFitOptions.cover, u_scale: size,
       u_colorBack: clear, u_colorBloom: rgba(mixRgb(glowC, [1, 1, 1], 0.62)), u_colors: triad, u_colorsCount: triad.length,
       u_spotty: 0.08, u_midSize: 0.11 + 0.027 * impulse, u_midIntensity: 0.18,
       u_density: 0.24 + 0.11 * scale, u_intensity: Math.min(1, 0.37 + 0.23 * intensity + 0.21 * impulse),
-      u_bloom: 0.17 + 0.08 * impulse
+      u_bloom: 0.09 + 0.04 * impulse
     } satisfies GodRaysUniforms
     case 'neuro-noise': return {
       ...sizing, u_fit: ShaderFitOptions.cover, u_scale: size, u_colorFront: rgba(mixRgb(glowA, accent, 0.18)),
-      u_colorMid: rgba(mixRgb(glowB, glowC, 0.27 + 0.18 * mid)), u_colorBack: rgba(base), u_contrast: 0.43 + 0.09 * intensity,
-      u_brightness: 0.92 + 0.38 * intensity + 0.32 * impulse + 0.12 * treble
+      u_colorMid: rgba(mixRgb(glowB, glowC, 0.27 + 0.18 * mid)), u_colorBack: rgba(base), u_contrast: 0.26 + 0.06 * intensity,
+      u_brightness: 0.76 + 0.24 * intensity + 0.18 * impulse + 0.12 * treble
     } satisfies NeuroNoiseUniforms
     case 'metaballs': return {
       ...sizing, ...noise, u_fit: ShaderFitOptions.cover, u_scale: size,
       u_colors: blobs, u_colorsCount: blobs.length, u_colorBack: clear,
-      u_count: Math.round(3 + 2 * intensity), u_size: Math.min(1, 0.61 + 0.18 * impulse + 0.09 * bass)
+      u_count: Math.round(3 + 2 * intensity), u_size: Math.min(1, 0.74 + 0.10 * impulse + 0.09 * bass)
     } satisfies MetaballsUniforms
     case 'grain-gradient': return {
       ...sizing, ...noise, u_fit: ShaderFitOptions.cover, u_scale: size, u_rotation: -19, u_colors: triad, u_colorsCount: triad.length,
-      u_colorBack: rgba(base), u_shape: GrainGradientShapes.corners, u_softness: 0.028,
+      u_colorBack: rgba(base), u_shape: GrainGradientShapes.corners, u_softness: 0.64,
       u_intensity: 0.40 + 0.16 * intensity + 0.11 * impulse, u_noise: 0.012 + 0.024 * intensity
     } satisfies GrainGradientUniforms
     case 'smoke-ring': return {
       ...sizing, ...noise, u_scale: size, u_colorBack: clear, u_colors: triad, u_colorsCount: triad.length,
-      u_thickness: 0.034 + 0.016 * intensity + 0.012 * impulse, u_radius: 0.27 + 0.052 * impulse,
-      u_innerShape: 0.78, u_noiseIterations: 4, u_noiseScale: 1.6 + 0.26 * treble
+      u_thickness: 0.095 + 0.024 * intensity + 0.012 * impulse, u_radius: 0.27 + 0.052 * impulse,
+      u_innerShape: 0.78, u_noiseIterations: 3, u_noiseScale: 1.6 + 0.26 * treble
     } satisfies SmokeRingUniforms
   }
 }
@@ -169,13 +163,14 @@ export default function PaperShaderStage(props: AmbientStageProps) {
         if (!mount || document.hidden || lost) return
         const current = latest.current
         if (previous && now - previous < 1000 / (current.budget?.fps ?? 30) - 0.6) return schedule()
+        const first = !previous
         const sample = motion(current, previous ? Math.min(64, now - previous) : 1000 / 60, design.pace, now)
         previous = current.reducedMotion ? 0 : now
         setAnimatedFrame(mount, sample.frameMs, uniformsFor(effect, current, sample, colors(current, now), images))
+        if (first) current.onRecovered?.()
         if (!current.reducedMotion) schedule()
       }
       wake.current = schedule
-      latest.current.onRecovered?.()
       schedule()
     }).catch(() => {
       if (!disposed) { container.replaceChildren(); latest.current.onFallback?.() }

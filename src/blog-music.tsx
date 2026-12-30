@@ -331,9 +331,17 @@ export function formatAudioTime(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
-function initialMusic(tracks: BlogMusicTrack[]) {
-  const id = resumeMusic()?.track
-  return trackToPostMusic(tracks.find(item => item.id === id) ?? tracks[0])
+function createInitialMusicPicker() {
+  // StrictMode may repeat the initializer or updater for the same provider.
+  let sample: number | undefined
+  return (tracks: BlogMusicTrack[]) => {
+    if (!tracks.length) return null
+    const id = resumeMusic()?.track
+    const restored = id && tracks.find(item => item.id === id)
+    if (restored) return trackToPostMusic(restored)
+    sample ??= Math.random()
+    return trackToPostMusic(tracks[Math.floor(sample * tracks.length)])
+  }
 }
 
 function trackToPostMusic(track: BlogMusicTrack): BlogPostMusic {
@@ -551,7 +559,7 @@ function BlogMusicImmersionModal({
       <div className="blog-immersion-bg" aria-hidden="true">
         <div className="blog-immersion-bg-layer blog-immersion-bg-a" style={bgImageStyle} />
         <div className="blog-immersion-bg-layer blog-immersion-bg-b" style={bgImageStyle} />
-        <BlogAmbientBackdrop mode={ambientMode} active={isPlaying} darkMode palette={palette} getAudioFrame={getAudioFrame} visualConfig={activeVisualConfig} />
+        <BlogAmbientBackdrop immersive mode={ambientMode} active={isPlaying} darkMode palette={palette} getAudioFrame={getAudioFrame} visualConfig={activeVisualConfig} />
         <div className="blog-immersion-bg-scrim" />
       </div>
 
@@ -853,11 +861,8 @@ export function BlogMusicProvider({
     Array.isArray(initialTracks) ? initialTracks : []
   )
   const [loading, setLoading] = useState<boolean>(() => !Array.isArray(initialTracks))
-  const [currentTrack, setCurrentTrack] = useState<BlogPostMusic | null>(() =>
-    Array.isArray(initialTracks) && initialTracks.length > 0
-      ? initialMusic(initialTracks)
-      : null
-  )
+  const [initialMusic] = useState(createInitialMusicPicker)
+  const [currentTrack, setCurrentTrack] = useState<BlogPostMusic | null>(() => initialMusic(tracks))
   const [playback, setPlayback] = useState<Playback>({ state: 'idle' })
   const [engine] = useState(() => playbackEngine(setPlayback))
   const isPlaying = playback.state === 'playing' || playback.state === 'buffering'
@@ -1109,8 +1114,8 @@ export function BlogMusicProvider({
   const activeCoverUrl = draftPreview ? draftPreview.coverUrl : currentTrack?.coverUrl || null
   useEffect(() => {
     const initialPalette = draftPreviewActive ? DEFAULT_AMBIENT_PALETTE : null
-    setPalette(initialPalette)
     if (!activeCoverUrl) {
+      setPalette(initialPalette)
       return
     }
     let cancelled = false
@@ -1177,7 +1182,7 @@ export function BlogMusicProvider({
 
       setCurrentTrack((prev) => {
         if (!prev) {
-          return nextTracks.length > 0 ? initialMusic(nextTracks) : null
+          return initialMusic(nextTracks)
         }
         if (prev.trackId) {
           const matched = nextTracks.find((item) => item.id === prev.trackId)
@@ -1197,7 +1202,7 @@ export function BlogMusicProvider({
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [initialMusic, engine])
 
   const refreshTracks = useCallback(async () => {
     await fetchAndApplyTracks(true)
@@ -1210,7 +1215,7 @@ export function BlogMusicProvider({
         setTracks(initialTracks)
         setCurrentTrack((prev) => {
           if (prev) return prev
-          return initialTracks.length > 0 ? initialMusic(initialTracks) : null
+          return initialMusic(initialTracks)
         })
         setLoading(false)
       }
@@ -1220,7 +1225,7 @@ export function BlogMusicProvider({
       return
     }
     void fetchAndApplyTracks(false)
-  }, [initialTracks, deferInitialFetch, fetchAndApplyTracks])
+  }, [initialTracks, deferInitialFetch, fetchAndApplyTracks, initialMusic])
 
   // Enrich standalone Moment music card tracks with playlist LRC/cover if matching audioUrl or trackId
   const resolveTrackWithLibrary = useCallback(

@@ -26,10 +26,6 @@
   --groove: conic-gradient(from 21deg,#fff0,#fff2 9%,#fff0 17% 51%,#fff2 61%,#fff0 72%),
     repeating-radial-gradient(circle,#0b0c0e 0 2px,#24252b 2px 3px,#101115 3px 5px);
 }
-.blog-root .blog-ambient-layer.is-active {
-  background: transparent;
-  mask-image: radial-gradient(ellipse at 85% 28%,#0009,transparent 58%);
-}
 .blog-root .blog-p2-music-pill {width:292px;height:56px;overflow:hidden;padding:5px 6px;gap:7px}
 .pill-progress {position:absolute;inset:auto 16px 0;height:2px;transform-origin:left;background:var(--accent-text,var(--blog-link))}
 .blog-root .blog-p2-music-disc:not(.is-large) {width:44px;height:44px;border:2px solid transparent;background-clip:padding-box}
@@ -82,7 +78,7 @@
 @keyframes label-spin {to {rotate:360deg}}
 @keyframes cover-enter {from {opacity:0}}
 .blog-immersion-stage .blog-immersion-bg-layer {animation:none}
-.blog-immersion-stage .blog-ambient-layer.is-active {background:transparent;opacity:.65}
+.blog-immersion-stage .blog-ambient-layer.is-active {opacity:.88}
 .blog-immersion-stage .blog-immersion-lrc {align-items:center;position:relative}
 .blog-immersion-stage .blog-immersion-lrc-line {text-align:center;transform-origin:center;font-size:clamp(28px,2.35vw,36px);flex-shrink:0}
 .blog-immersion-stage .blog-immersion-bottombar {flex-shrink:0}
