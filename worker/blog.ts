@@ -2037,33 +2037,6 @@ async function handleBlogApiInner(
     const mediaId = decodeURIComponent(mediaItemMatch[1])
     const wantsThumb = url.searchParams.get('variant') === 'thumb'
     const rangeHeader = request.headers.get('range')
-    const edgeCache = getEdgeCache()
-    const cacheKey = new Request(
-      `${url.origin}/api/blog/media/${encodeURIComponent(mediaId)}${wantsThumb ? '?variant=thumb' : ''}`,
-      { method: 'GET' }
-    )
-
-    // Fast public Edge Cache check BEFORE hitting D1 or R2 (only public media is ever placed in caches.default)
-    if (method === 'GET' && rangeHeader === null && edgeCache) {
-      const cached = await edgeCache.match(cacheKey)
-      if (cached) {
-        const cachedEtag = cached.headers.get('etag')
-        const ifNoneMatch = request.headers.get('if-none-match')
-        if (cachedEtag && ifNoneMatch && ifNoneMatch === cachedEtag) {
-          return new Response(null, {
-            status: 304,
-            headers: {
-              etag: cachedEtag,
-              'accept-ranges': 'bytes',
-              'cache-control': cached.headers.get('cache-control') || 'public, max-age=31536000, immutable',
-              ...MEDIA_SECURITY_HEADERS
-            }
-          })
-        }
-        return cached
-      }
-    }
-
     const row = await env.DB.prepare(
       'SELECT id, user_id, storage_key, thumb_key, mime_type, thumb_mime_type, paired_media_id FROM blog_media WHERE id = ?'
     )
@@ -2077,15 +2050,13 @@ async function handleBlogApiInner(
       ? await resolveBlogMediaAccessScope(env, ownerId, mediaId, pairedMediaId)
       : ({ kind: 'unreferenced' } as const)
 
-    let cacheControl = 'public, max-age=31536000, immutable'
-    let canEdgeCache = false
+    let cacheControl = 'private, no-store'
 
     if (scope.kind === 'private') {
       const mediaAuth = await resolveAuth(env, request)
       if (!mediaAuth.isOwner) {
         throw new ApiError(404, '媒体文件不存在')
       }
-      cacheControl = 'private, no-store'
     } else if (scope.kind === 'password') {
       const mediaAuth = await resolveAuth(env, request)
       if (!mediaAuth.isOwner) {
@@ -2096,12 +2067,8 @@ async function handleBlogApiInner(
           throw new ApiError(403, '该内容已加密，请先输入密码解锁')
         }
       }
-      cacheControl = 'private, no-store'
     } else if (scope.kind === 'public') {
-      cacheControl = 'public, max-age=31536000, immutable'
-      canEdgeCache = true
-    } else {
-      cacheControl = 'private, no-store'
+      cacheControl = 'public, max-age=60, must-revalidate'
     }
 
     const hasThumb = Boolean(row.thumb_key)
@@ -2114,7 +2081,7 @@ async function handleBlogApiInner(
       const headObj = await env.IMAGES.head(key)
       if (!headObj) throw new ApiError(404, '媒体文件不存在')
       return new Response(null, {
-        status: 200,
+        status: request.headers.get('if-none-match') === headObj.httpEtag ? 304 : 200,
         headers: {
           'content-type': contentType,
           'content-length': String(headObj.size),
@@ -2138,7 +2105,7 @@ async function handleBlogApiInner(
           headers: {
             'content-range': `bytes */${headObj.size}`,
             'accept-ranges': 'bytes',
-            'cache-control': 'no-store',
+            'cache-control': scope.kind === 'public' ? 'no-store' : cacheControl,
             ...MEDIA_SECURITY_HEADERS
           }
         })
@@ -2196,10 +2163,6 @@ async function handleBlogApiInner(
         }
       })
     )
-
-    if (canEdgeCache && edgeCache) {
-      ctx.waitUntil(edgeCache.put(cacheKey, mediaResponse.clone()))
-    }
 
     return mediaResponse
   }
@@ -3105,7 +3068,7 @@ async function handleBlogApiInner(
             env.IMAGES.put(storageKey, bytes, {
               httpMetadata: {
                 contentType: detectedMime,
-                cacheControl: 'public, max-age=31536000, immutable'
+                cacheControl: 'private, no-store'
               }
             })
           ]
@@ -3125,7 +3088,7 @@ async function handleBlogApiInner(
                 env.IMAGES.put(thumbKey, thumbBytes, {
                   httpMetadata: {
                     contentType: detectedThumb,
-                    cacheControl: 'public, max-age=31536000, immutable'
+                    cacheControl: 'private, no-store'
                   }
                 })
               )
@@ -3220,7 +3183,7 @@ async function handleBlogApiInner(
         await env.IMAGES.put(storageKey, bytes, {
           httpMetadata: {
             contentType: mimeType,
-            cacheControl: 'public, max-age=31536000, immutable'
+            cacheControl: 'private, no-store'
           }
         })
 
@@ -3297,7 +3260,7 @@ async function handleBlogApiInner(
 
         const puts: Promise<unknown>[] = [
           env.IMAGES.put(storageKey, bytes, {
-            httpMetadata: { contentType: detectedMime, cacheControl: 'public, max-age=31536000, immutable' }
+            httpMetadata: { contentType: detectedMime, cacheControl: 'private, no-store' }
           })
         ]
         uploadedKeys.push(storageKey)
@@ -3313,7 +3276,7 @@ async function handleBlogApiInner(
             uploadedKeys.push(thumbKey)
             puts.push(
               env.IMAGES.put(thumbKey, thumbBytes, {
-                httpMetadata: { contentType: detectedThumb, cacheControl: 'public, max-age=31536000, immutable' }
+                httpMetadata: { contentType: detectedThumb, cacheControl: 'private, no-store' }
               })
             )
           }
@@ -3446,7 +3409,7 @@ async function handleBlogApiInner(
 
         const puts: Promise<unknown>[] = [
           env.IMAGES.put(newStorageKey, origBytes, {
-            httpMetadata: { contentType: mimeType, cacheControl: 'public, max-age=31536000, immutable' }
+            httpMetadata: { contentType: mimeType, cacheControl: 'private, no-store' }
           })
         ]
         uploadedKeys.push(newStorageKey)
@@ -3462,7 +3425,7 @@ async function handleBlogApiInner(
             uploadedKeys.push(newThumbKey)
             puts.push(
               env.IMAGES.put(newThumbKey, thumbBytes, {
-                httpMetadata: { contentType: resolvedThumbMime, cacheControl: 'public, max-age=31536000, immutable' }
+                httpMetadata: { contentType: resolvedThumbMime, cacheControl: 'private, no-store' }
               })
             )
           }

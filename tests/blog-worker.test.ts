@@ -340,6 +340,7 @@ describe('朋友圈博客 Worker 辅助模块', () => {
 })
 
 function createWorkerGifAndSettingsTestEnv() {
+  const posts: Record<string, unknown>[] = []
   const r2Store = new Map<string, { bytes: Uint8Array; contentType: string; etag: string }>()
   const mediaRows = new Map<string, Record<string, unknown>>()
   const pageRows = new Map<string, Record<string, unknown>>()
@@ -365,14 +366,14 @@ function createWorkerGifAndSettingsTestEnv() {
       const item = r2Store.get(key)
       return item ? { key, size: item.bytes.byteLength, httpEtag: item.etag } : null
     },
-    async get(key: string) {
+    async get(key: string, options?: { range?: { offset: number; length: number } }) {
       const item = r2Store.get(key)
       if (!item) return null
       return {
         key,
         size: item.bytes.byteLength,
         httpEtag: item.etag,
-        body: item.bytes,
+        body: options?.range ? item.bytes.slice(options.range.offset, options.range.offset + options.range.length) : item.bytes,
         async arrayBuffer() {
           return item.bytes.buffer.slice(item.bytes.byteOffset, item.bytes.byteOffset + item.bytes.byteLength)
         }
@@ -420,6 +421,7 @@ function createWorkerGifAndSettingsTestEnv() {
         return null
       },
       async all<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
+        if (normalized.includes('FROM blog_posts WHERE user_id = ?')) return { results: posts as T[] }
         if (normalized.includes('FROM blog_pages WHERE user_id = ?')) {
           return { results: [...pageRows.values()].filter((r) => r.user_id === bound[0]) as unknown as T[] }
         }
@@ -523,6 +525,7 @@ function createWorkerGifAndSettingsTestEnv() {
     ctx,
     r2Store,
     mediaRows,
+    posts,
     pageRows,
     ownerId: owner.id,
     async ownerCookie() {
@@ -722,4 +725,26 @@ describe('GIF 动图保留与 aboutSubtitle 同步集成测试', () => {
     const patchProfile3 = (await patch3Res.json()) as BlogProfile
     expect(patchProfile3.aboutSubtitle).toBe(longSubtitle.slice(0, 120))
   })
+})
+
+it('媒体权限切换后重新鉴权并保留范围与条件响应', async () => {
+  const { env, ctx, posts, ownerId, mediaRows, r2Store, ownerCookie } = createWorkerGifAndSettingsTestEnv()
+  mediaRows.set('file', { id: 'file', user_id: ownerId, storage_key: 'key', mime_type: 'audio/mpeg' })
+  r2Store.set('key', { bytes: new Uint8Array([1, 2, 3]), contentType: 'audio/mpeg', etag: '"v1"' })
+  posts.push({ cover_media_id: 'file', visibility: 'public' })
+  const get = (headers: Record<string, string>, method = 'GET') =>
+    handleBlogApi(new Request('https://blog.example.com/api/blog/media/file', { headers, method }), env, ctx)
+  const partial = await get({ range: 'bytes=1-2' })
+  expect(partial.status).toBe(206)
+  expect(partial.headers.get('cache-control')).toBe('public, max-age=60, must-revalidate')
+  expect(partial.headers.get('etag')).toBe('"v1"')
+  expect([...new Uint8Array(await partial.arrayBuffer())]).toEqual([2, 3])
+  expect((await get({ range: 'bytes=5-' })).status).toBe(416)
+  expect((await get({ 'if-none-match': '"v1"' }, 'HEAD')).status).toBe(304)
+  const cookie = await ownerCookie()
+  for (const visibility of ['private', 'password']) {
+    posts[0].visibility = visibility
+    expect((await get({ cookie, range: 'bytes=0-' })).headers.get('cache-control')).toBe('private, no-store')
+    await expect(get({})).rejects.toMatchObject({ status: visibility === 'private' ? 404 : 403 })
+  }
 })

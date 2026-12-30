@@ -1,3 +1,4 @@
+import { sectionRequests, validCategory } from '../../blog-section'
 import {
   useCallback,
   useEffect,
@@ -1870,30 +1871,37 @@ export function BlogPagesView({
     }
   }, [])
 
+  const requests = useRef(sectionRequests())
+  useEffect(() => {
+    setActiveCategory(active => validCategory(active, catalogItems))
+  }, [catalogItems])
+
   const loadSectionData = useCallback(async () => {
+    const current = requests.current.start()
     setLoading(true)
     setLoadError(null)
     setActiveCategory('all')
     try {
       if (section === 'about') {
         const page = await fetchBlogPage('about')
-        setAboutPage(page)
+        if (current()) setAboutPage(page)
       } else if (section === 'equipment' || section === 'labs') {
         const res = await fetchBlogCatalog(section)
-        setCatalogItems(res.items || [])
+        if (current()) setCatalogItems(res.items || [])
       } else if (section === 'friends') {
         const res = await fetchBlogFriends()
-        setFriends(res.friends || [])
+        if (current()) setFriends(res.friends || [])
       }
     } catch (err) {
-      setLoadError(getErrorMessage(err, '加载页面失败，请稍后重试'))
+      if (current()) setLoadError(getErrorMessage(err, '加载页面失败，请稍后重试'))
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
   }, [section])
 
   useEffect(() => {
     void loadSectionData()
+    return requests.current.cancel
   }, [loadSectionData])
 
   const renderedAbout = useMemo(() => {

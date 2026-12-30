@@ -1,3 +1,4 @@
+import { bulkLimit } from '../src/bulk'
 import { generateAiPosterCover, listAiModels, maskApiKey } from './ai-cover'
 import {
   applyGlobalSecurityHeaders,
@@ -1263,7 +1264,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
 
   if (path === '/api/items/bulk' && method === 'POST') {
     const body = await readJson(request)
-    const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map(String))].slice(0, 500) : []
+    if (Array.isArray(body.ids) && body.ids.length > bulkLimit) throw new ApiError(400, `每批最多处理 ${bulkLimit} 条，请分批提交`)
+    const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map(String))] : []
     if (!ids.length) throw new ApiError(400, '请选择至少一个条目')
     const ownedRows: Row[] = []
     for (const batch of chunkIds(ids)) {
@@ -1281,7 +1283,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       return json({ updated: 0, deleted, succeededIds: trashed, failed: [] })
     }
     if (body.delete === true || body.restore === true) {
-      if (!ownedIds.length) return json({ updated: 0, deleted: 0, succeededIds: ids, failed: [] })
+      if (!ownedIds.length) return json({ updated: 0, deleted: 0, succeededIds: [], failed: [] })
       const trashedAt = body.restore === true ? null : Date.now()
       const now = Date.now()
       const stmts = chunkIds(ownedIds).map((batch) => {

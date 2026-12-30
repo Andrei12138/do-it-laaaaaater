@@ -1,3 +1,10 @@
+export function blogDraftKey(type: string, shortId?: string, itemId?: string | null) {
+  if (shortId) return 'blog-edit-' + shortId
+  return itemId ? 'blog-import-' + itemId : 'blog-new-' + type
+}
+
+export const importVisibility = 'private' as const
+
 export type DraftType = 'link' | 'text' | 'images' | 'edit'
 
 export interface FormDraft {
@@ -58,6 +65,7 @@ export async function saveDraft(input: Omit<FormDraft, 'updatedAt'>) {
     return
   }
   try {
+    if (draft.key.startsWith('blog-')) return
     const active: ActiveDraft = {
       key: draft.key,
       type: draft.type,

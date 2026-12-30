@@ -1,3 +1,4 @@
+import type { PreparedImport } from './BlogComposerModal'
 import {
   Suspense,
   lazy,
@@ -17,7 +18,6 @@ import {
   fetchBlogBootstrap,
   fetchBlogPost,
   fetchBlogPosts,
-  importLibraryItemToBlog,
   updateBlogPost
 } from '../../blog-api'
 import '../../blog.css'
@@ -29,7 +29,6 @@ import { BlogMusicProvider, useBlogMusicActions } from '../../blog-music'
 import type {
   BlogArchiveItem,
   BlogBootstrap,
-  BlogImportedItemDraft,
   BlogPostDetail,
   BlogPostSummary,
   BlogPostType,
@@ -410,7 +409,7 @@ function BlogAppInner({
   const [composerOpen, setComposerOpen] = useState(false)
   const [composerInitialType, setComposerInitialType] = useState<BlogPostType>('moment')
   const [editingPost, setEditingPost] = useState<BlogPostSummary | null>(null)
-  const [importedDraft, setImportedDraft] = useState<BlogImportedItemDraft | null>(null)
+  const [importedDraft, setImportedDraft] = useState<PreparedImport | null>(null)
   const [pendingPastedFiles, setPendingPastedFiles] = useState<File[] | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [lightbox, setLightbox] = useState<{ images: BlogLightboxImage[]; index: number } | null>(null)
@@ -743,7 +742,9 @@ function BlogAppInner({
     const itemId = pendingImportItemId
     void (async () => {
       try {
-        const draft = await importLibraryItemToBlog(itemId)
+        const { prepareImport } = await import('./BlogComposerModal')
+        if (cancelled) return
+        const draft = await prepareImport(itemId)
         if (cancelled) return
         onConsumePendingImport?.()
         setEditingPost(null)

@@ -1,3 +1,4 @@
+import { submitBatches } from '../bulk'
 import {
   useCallback,
   useEffect,
@@ -956,6 +957,7 @@ export function Dashboard({
 
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [bulkProgress, setBulkProgress] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkScheduleOpen, setBulkScheduleOpen] = useState(false)
   const [bulkScheduleAnchor, setBulkScheduleAnchor] = useState<HTMLElement | null>(null)
@@ -1609,17 +1611,11 @@ export function Dashboard({
   async function undoLastDelete() {
     if (!undoDelete) return
     const ids = undoDelete.ids
-    setUndoDelete(null)
-    try {
-      await jsonRequest('/api/items/bulk', 'POST', { ids, restore: true })
-      await reloadAll()
-      notifySuccess(ids.length > 1 ? '已恢复这些条目' : '已恢复条目')
-    } catch (requestError) {
-      notifyError(errorMessage(requestError))
-    }
+    await applyBulk({ restore: true }, '已恢复', ids)
   }
 
   function toggleSelection(itemId: string, selected: boolean) {
+    if (bulkBusy) return
     setSelectedIds((current) => {
       const next = new Set(current)
       if (selected) next.add(itemId)
@@ -1628,91 +1624,44 @@ export function Dashboard({
     })
   }
 
-  async function runBulk(changes: BulkItemChanges, label: string) {
-    const ids = [...selectedIds]
+  function runBulk(changes: BulkItemChanges, label: string) {
+    return applyBulk({ changes }, label)
+  }
+
+  const runBulkDelete = () => applyBulk({ delete: true }, '已移入回收站')
+  const runBulkRestore = () => applyBulk({ restore: true }, '已恢复')
+  const runBulkPermanentDelete = () => applyBulk({ permanentDelete: true }, '已彻底删除')
+
+  async function applyBulk(action: Record<string, unknown>, label: string, undoIds?: string[]) {
+    const ids = undoIds ?? [...selectedIds]
     if (!ids.length || bulkBusy) return false
+    if (action.permanentDelete && !window.confirm(`确定彻底删除选中的 ${ids.length} 条内容吗？相关图片也会永久删除，无法撤销。`)) return false
     setBulkBusy(true)
+    setBulkProgress(`0 / ${ids.length}`)
+    let pending = new Set(ids)
     try {
-      const result = await jsonRequest<{
-        updated: number
-        deleted: number
-        succeededIds?: string[]
-        failed?: Array<{ id: string; error: string }>
-      }>('/api/items/bulk', 'POST', { ids, changes })
-      const failedIds = new Set((result.failed || []).map((entry) => entry.id))
-      setSelectedIds(failedIds)
-      await reloadAll()
-      if (failedIds.size) notifyError(`有 ${failedIds.size} 条未能处理，已保留选择。`)
-      else notifySuccess(`${label}（${result.updated} 条）`)
-      return failedIds.size === 0
-    } catch (requestError) {
-      notifyError(errorMessage(requestError))
+      try {
+        await submitBatches(ids, batch => jsonRequest('/api/items/bulk', 'POST', { ...action, ids: batch }),
+          (remaining, processed) => {
+            pending = new Set(remaining)
+            setBulkProgress(`已处理 ${processed} / ${ids.length}，成功 ${ids.length - pending.size}`)
+          })
+      } finally {
+        const done = ids.filter(id => !pending.has(id))
+        if (undoIds) setUndoDelete(pending.size ? { ids: [...pending], label: `尚有 ${pending.size} 条待恢复` } : null)
+        else setSelectedIds(pending)
+        if (action.delete && done.length) setUndoDelete({ ids: done, label: `已将 ${done.length} 条移到回收站` })
+        if (done.length) await reloadAll()
+      }
+      if (pending.size) notifyError(`还有 ${pending.size} 条未处理，可重试。`)
+      else if (!action.delete) notifySuccess(`${label}（${ids.length} 条）`)
+      return !pending.size
+    } catch (error) {
+      notifyError(`${errorMessage(error)}（未确认 ${pending.size} 条）`)
       return false
     } finally {
       setBulkBusy(false)
-    }
-  }
-
-  async function runBulkDelete() {
-    const ids = [...selectedIds]
-    if (!ids.length || bulkBusy) return
-    setBulkBusy(true)
-    try {
-      const result = await jsonRequest<{
-        deleted: number
-        succeededIds?: string[]
-        failed?: Array<{ id: string; error: string }>
-      }>('/api/items/bulk', 'POST', { ids, delete: true })
-      const failedIds = new Set((result.failed || []).map((entry) => entry.id))
-      setSelectedIds(failedIds)
-      await reloadAll()
-      if (failedIds.size) notifyError(`有 ${failedIds.size} 条未能移入回收站，已保留选择。`)
-      else setUndoDelete({ ids: result.succeededIds || ids, label: `已将 ${result.deleted} 条移到回收站` })
-    } catch (requestError) {
-      notifyError(errorMessage(requestError))
-    } finally {
-      setBulkBusy(false)
-    }
-  }
-
-  async function runBulkRestore() {
-    const ids = [...selectedIds]
-    if (!ids.length || bulkBusy) return
-    setBulkBusy(true)
-    try {
-      const result = await jsonRequest<{ updated: number; failed?: Array<{ id: string; error: string }> }>(
-        '/api/items/bulk', 'POST', { ids, restore: true }
-      )
-      const failedIds = new Set((result.failed || []).map((entry) => entry.id))
-      setSelectedIds(failedIds)
-      await reloadAll()
-      if (failedIds.size) notifyError(`有 ${failedIds.size} 条未能恢复，已保留选择。`)
-      else notifySuccess(`已恢复 ${result.updated} 条`)
-    } catch (requestError) {
-      notifyError(errorMessage(requestError))
-    } finally {
-      setBulkBusy(false)
-    }
-  }
-
-  async function runBulkPermanentDelete() {
-    const ids = [...selectedIds]
-    if (!ids.length || bulkBusy) return
-    if (!window.confirm(`确定彻底删除选中的 ${ids.length} 条内容吗？相关图片也会永久删除，无法撤销。`)) return
-    setBulkBusy(true)
-    try {
-      const result = await jsonRequest<{ deleted: number; failed?: Array<{ id: string; error: string }> }>(
-        '/api/items/bulk', 'POST', { ids, permanentDelete: true }
-      )
-      const failedIds = new Set((result.failed || []).map((entry) => entry.id))
-      setSelectedIds(failedIds)
-      await reloadAll()
-      if (failedIds.size) notifyError(`有 ${failedIds.size} 条未能彻底删除，已保留选择。`)
-      else notifySuccess(`已彻底删除 ${result.deleted} 条`)
-    } catch (requestError) {
-      notifyError(errorMessage(requestError))
-    } finally {
-      setBulkBusy(false)
+      setBulkProgress('')
     }
   }
 
@@ -2722,7 +2671,8 @@ export function Dashboard({
       {/* Floating Bulk Action Pill Bar */}
       {selectionMode && (
         <div className="fig-bulk-bar" role="toolbar" aria-label="批量操作">
-          <span className="fig-bulk-count">已选 <strong>{selectedIds.size}</strong></span>
+          <span className="fig-bulk-count">已选 <strong>{selectedIds.size}</strong> 条</span>
+          {bulkBusy && <span role="status">{bulkProgress}</span>}
           <button
             type="button"
             className="btn btn-text btn-sm"

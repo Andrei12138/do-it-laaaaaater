@@ -1,3 +1,4 @@
+import { confirmedIds, submitBatches } from './bulk'
 import { useSyncExternalStore } from 'react'
 import { ApiRequestError } from './api-error'
 import { filterLibraryItems } from './offline-query'
@@ -667,7 +668,9 @@ async function applyLocalMutation(snapshot: OfflineSnapshotRecord, mutation: Pic
     return item
   }
   if (path === '/api/items/bulk' && method === 'POST') {
-    const ids = Array.isArray(record.ids) ? record.ids.map(String) : []
+    const requested = new Set(Array.isArray(record.ids) ? record.ids.map(String) : [])
+    const ids = snapshot.items.map(item => item.id).filter(id => requested.has(id))
+    record.ids = ids
     if (record.permanentDelete === true) {
       const removed = snapshot.items.filter((item) => ids.includes(item.id) && item.trashedAt)
       snapshot.items = snapshot.items.filter((item) => !removed.some((entry) => entry.id === item.id))
@@ -951,6 +954,7 @@ export async function enqueueOfflineApi<T>(path: string, options: RequestInit): 
   }
   const result = await applyLocalMutation(snapshot, mutation)
 
+  if (mutation.path === '/api/items/bulk' && mutation.body.kind === 'json' && Array.isArray(mutation.body.value.ids) && !mutation.body.value.ids.length) return result as T
   await addOrCompactQueue(mutation)
   await writeSnapshot(snapshot)
   await refreshRuntimeCounts()
@@ -1131,7 +1135,12 @@ export async function rememberSuccessfulApi(path: string, options: RequestInit, 
     snapshot.categories = [...snapshot.categories.filter((entry) => entry.id !== category.id), { ...category }]
   } else {
     try {
-      await applyLocalMutation(snapshot, { path: url.pathname, method, body: serializeBody(options.body) })
+      const body = serializeBody(options.body)
+      if (url.pathname === '/api/items/bulk' && body.kind === 'json') {
+        const ids = Array.isArray(body.value.ids) ? body.value.ids.map(String) : []
+        body.value.ids = confirmedIds(ids, result)
+      }
+      await applyLocalMutation(snapshot, { path: url.pathname, method, body })
     } catch {
       // A subsequent complete library refresh remains the source of truth.
     }
@@ -1167,6 +1176,20 @@ export async function flushOfflineQueue() {
     for (const entry of entries) {
       if (entry.state === 'failed') break
       try {
+        if (entry.path === '/api/items/bulk' && entry.body.kind === 'json') {
+          const body = entry.body.value
+          const send = sender
+          const pending = await submitBatches(Array.isArray(body.ids) ? body.ids.map(String) : [],
+            async ids => await send(entry.path, { method: entry.method, body: JSON.stringify({ ...body, ids }) }) as { succeededIds?: string[] },
+            async ids => {
+              body.ids = ids
+              if (ids.length) await putQueueEntry(entry)
+            })
+          if (pending.length) throw new Error(`还有 ${pending.length} 条未收到同步确认`)
+          await deleteQueueEntries([entry.id])
+          await refreshRuntimeCounts()
+          continue
+        }
         const options: RequestInit = { method: entry.method, body: deserializeBody(entry.body) }
         const result = await sender(entry.path, options)
         await rememberSuccessfulApi(entry.path, options, result)

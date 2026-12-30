@@ -1,3 +1,4 @@
+import { blogDraftKey, importVisibility } from '../../draft-store'
 import {
   useCallback,
   useEffect,
@@ -48,7 +49,7 @@ export interface BlogComposerModalProps {
   open: boolean
   initialType?: BlogPostType
   editingPost?: BlogPostSummary | null
-  importedDraft?: BlogImportedItemDraft | null
+  importedDraft?: PreparedImport | null
   initialPastedFiles?: File[] | null
   onConsumePastedFiles?: () => void
   existingCategories: string[]
@@ -97,10 +98,27 @@ function stripMediaExtension(name: string): string {
 
 type ComposerAttachTab = 'none' | 'link' | 'video' | 'music'
 
-const ACTIVE_WORKSPACE_DRAFT_KEY = 'do-it-laaaaaater.active-draft.v1'
 const BLOG_DRAFT_FALLBACK_PREFIX = 'do-it-laaaaaater.blog.draft.v1.'
 
+export type PreparedImport = BlogImportedItemDraft & { snapshot: BlogComposerDraftSnapshot }
+
+export async function prepareImport(itemId: string): Promise<PreparedImport> {
+  const saved = await loadBlogComposerDraft(blogDraftKey('', undefined, itemId))
+  if (saved && window.confirm('这条转摘有未发布草稿。确定继续编辑，取消则重新导入原条目。')) {
+    const snapshot = { ...createEmptyComposerSnapshot(), ...saved.data, sourceItemId: itemId, visibility: importVisibility }
+    return { ...snapshot, sourceItemId: itemId, type: snapshot.type ?? 'moment', snapshot }
+  }
+  const draft = await importLibraryItemToBlog(itemId)
+  const snapshot: BlogComposerDraftSnapshot = {
+    ...createEmptyComposerSnapshot(), ...draft, sourceItemId: itemId,
+    coverUrl: draft.coverUrl ?? '', linkUrlInput: draft.linkCard?.url ?? '',
+    activeAttachTab: draft.linkCard ? 'link' : 'none', visibility: importVisibility
+  }
+  return { ...draft, sourceItemId: itemId, snapshot }
+}
+
 interface BlogComposerDraftSnapshot {
+  type?: BlogPostType
   title: string
   excerpt: string
   content: string
@@ -169,13 +187,6 @@ async function saveBlogComposerDraft(
   itemId: string | undefined,
   snapshot: BlogComposerDraftSnapshot
 ) {
-  let prevActiveWorkspaceDraft: string | null = null
-  try {
-    prevActiveWorkspaceDraft = localStorage.getItem(ACTIVE_WORKSPACE_DRAFT_KEY)
-  } catch {
-    // Ignore storage read errors.
-  }
-
   await saveDraft({
     key,
     type: draftType,
@@ -185,11 +196,6 @@ async function saveBlogComposerDraft(
   })
 
   try {
-    if (prevActiveWorkspaceDraft === null) {
-      localStorage.removeItem(ACTIVE_WORKSPACE_DRAFT_KEY)
-    } else {
-      localStorage.setItem(ACTIVE_WORKSPACE_DRAFT_KEY, prevActiveWorkspaceDraft)
-    }
     localStorage.setItem(
       `${BLOG_DRAFT_FALLBACK_PREFIX}${key}`,
       JSON.stringify({ key, updatedAt: Date.now(), data: snapshot })
@@ -398,10 +404,11 @@ export function BlogComposerModal({
     data: Partial<BlogComposerDraftSnapshot>
   } | null>(null)
 
-  const draftKey = editingPost ? `blog-edit-${editingPost.shortId}` : `blog-new-${type}`
+  const draftKey = blogDraftKey(type, editingPost?.shortId, sourceItemId)
 
   const currentSnapshot = useMemo<BlogComposerDraftSnapshot>(
     () => ({
+      type,
       title,
       excerpt,
       content,
@@ -423,6 +430,7 @@ export function BlogComposerModal({
       isPinned
     }),
     [
+      type,
       title,
       excerpt,
       content,
@@ -509,6 +517,7 @@ export function BlogComposerModal({
               ? 'music'
               : 'none'
       const editSnap: BlogComposerDraftSnapshot = {
+        type: editingPost.type,
         title: editingPost.title || '',
         excerpt: editingPost.excerpt || '',
         content: editingPost.content || '',
@@ -558,27 +567,8 @@ export function BlogComposerModal({
 
     if (importedDraft) {
       setBaseMetadata({})
-      setType(importedDraft.type || initialType)
-      setTitle(importedDraft.title || '')
-      setExcerpt('')
-      setContent(importedDraft.content || '')
-      setCoverMediaId(importedDraft.coverMediaId ?? null)
-      setCoverUrl(importedDraft.coverUrl || '')
-      setCategory(importedDraft.category || '')
-      setTagsText('')
-      setImages(importedDraft.images ? importedDraft.images.slice(0, MAX_MOMENT_IMAGES) : [])
-      setLinkCard(importedDraft.linkCard ? { ...importedDraft.linkCard } : null)
-      setLinkUrlInput(importedDraft.linkCard?.url || '')
-      setVideoData(null)
-      setVideoUrlInput('')
-      setMusicData(null)
-      setActiveAttachTab(importedDraft.linkCard ? 'link' : 'none')
-      setLocationName('')
-      setSourceLabel(importedDraft.sourceLabel || '')
-      setSourceItemId(importedDraft.sourceItemId || null)
-      setVisibility('public')
+      applySnapshot(importedDraft.snapshot)
       setPassword('')
-      setIsPinned(false)
       setBaselineJson(JSON.stringify(createEmptyComposerSnapshot()))
       setHydrated(true)
       return
@@ -607,13 +597,13 @@ export function BlogComposerModal({
     setVisibility(emptySnap.visibility)
     setPassword('')
     setIsPinned(emptySnap.isPinned)
-    setBaselineJson(JSON.stringify(emptySnap))
+    setBaselineJson(JSON.stringify({ type: initialType, ...emptySnap }))
     setHydrated(true)
   }, [open, editingPost, importedDraft, initialType])
 
   // Check for saved unpublished draft on open / type switch
   useEffect(() => {
-    if (!open || !hydrated || importedDraft) {
+    if (!open || !hydrated || (!editingPost && sourceItemId)) {
       setRecoverableDraft(null)
       return
     }
@@ -632,11 +622,11 @@ export function BlogComposerModal({
     return () => {
       cancelled = true
     }
-  }, [open, hydrated, draftKey, importedDraft, baselineJson])
+  }, [open, hydrated, draftKey, editingPost, sourceItemId, baselineJson])
 
   // Debounced 600ms draft autosave whenever user edits meaningful fields
   useEffect(() => {
-    if (!open || !hydrated || !isDirty || !hasMeaningfulContent) return
+    if (!open || !hydrated || saving || !isDirty || !hasMeaningfulContent) return
     const timer = window.setTimeout(() => {
       void saveBlogComposerDraft(
         draftKey,
@@ -646,7 +636,7 @@ export function BlogComposerModal({
       )
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [open, hydrated, isDirty, hasMeaningfulContent, draftKey, editingPost, currentSnapshot])
+  }, [open, hydrated, saving, isDirty, hasMeaningfulContent, draftKey, editingPost, currentSnapshot])
 
   // Warn before closing browser tab when open & dirty
   useEffect(() => {
@@ -659,9 +649,8 @@ export function BlogComposerModal({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [open, isDirty])
 
-  const handleRestoreDraft = useCallback(() => {
-    if (!recoverableDraft) return
-    const d = recoverableDraft.data
+  function applySnapshot(d: Partial<BlogComposerDraftSnapshot>) {
+    if (d.type) setType(d.type)
     if (typeof d.title === 'string') setTitle(d.title)
     if (typeof d.excerpt === 'string') setExcerpt(d.excerpt)
     if (typeof d.content === 'string') setContent(d.content)
@@ -681,7 +670,7 @@ export function BlogComposerModal({
       d.activeAttachTab === 'video' ||
       d.activeAttachTab === 'music'
     ) {
-      setActiveAttachTab(type === 'article' && d.activeAttachTab === 'link' ? 'none' : d.activeAttachTab)
+      setActiveAttachTab(d.type === 'article' && d.activeAttachTab === 'link' ? 'none' : d.activeAttachTab)
     }
     if (typeof d.locationName === 'string') setLocationName(d.locationName)
     if (typeof d.sourceLabel === 'string') setSourceLabel(d.sourceLabel)
@@ -691,8 +680,13 @@ export function BlogComposerModal({
     }
     if (typeof d.isPinned === 'boolean') setIsPinned(d.isPinned)
     setRecoverableDraft(null)
+  }
+
+  function handleRestoreDraft() {
+    if (!recoverableDraft) return
+    applySnapshot(recoverableDraft.data)
     showToast('info', '已恢复未发布草稿')
-  }, [recoverableDraft, type])
+  }
 
   const handleDiscardDraft = useCallback(() => {
     if (!recoverableDraft) return
@@ -1181,18 +1175,11 @@ export function BlogComposerModal({
     setImportingItemId(item.id)
     setError('')
     try {
-      const draft = await importLibraryItemToBlog(item.id)
-      setTitle(draft.title || '')
-      setContent(draft.content || '')
-      setLinkCard(draft.linkCard ? { ...draft.linkCard } : null)
-      setLinkUrlInput(draft.linkCard?.url || '')
-      setActiveAttachTab(draft.linkCard ? 'link' : 'none')
-      setImages(draft.images ? draft.images.slice(0, MAX_MOMENT_IMAGES) : [])
-      setCoverMediaId(draft.coverMediaId ?? null)
-      setCoverUrl(draft.coverUrl || '')
-      setCategory(draft.category || '')
-      setSourceLabel(draft.sourceLabel || '')
-      setSourceItemId(draft.sourceItemId || item.id)
+      if (isDirty && hasMeaningfulContent) await saveBlogComposerDraft(draftKey, 'text', undefined, currentSnapshot)
+      const draft = await prepareImport(item.id)
+      applySnapshot(draft.snapshot)
+      setPassword('')
+      setBaselineJson(JSON.stringify(createEmptyComposerSnapshot()))
       setImportPickerOpen(false)
       showToast('success', '已导入稍后阅读条目')
     } catch (err) {
@@ -1202,7 +1189,7 @@ export function BlogComposerModal({
     } finally {
       setImportingItemId(null)
     }
-  }, [])
+  }, [isDirty, hasMeaningfulContent, draftKey, currentSnapshot])
 
   const handleUploadCover = useCallback(async (file: File) => {
     setUploadingCover(true)
