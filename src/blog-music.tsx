@@ -1,3 +1,6 @@
+import { accentRoles } from './blog-ambient'
+import { playbackEngine, seekGesture, type Playback } from './music-playback'
+import { fetchBlogMusicTrack, loadLyrics } from './blog-api'
 import {
   createContext,
   useCallback,
@@ -76,12 +79,16 @@ export interface LrcLine {
 }
 
 export interface BlogMusicProgressValue {
+  buffered: [number, number][]
+  lyrics: ReturnType<typeof parseLrc>
+  source: string
   currentTime: number
   duration: number
   currentLyricLine: string
 }
 
 export interface BlogMusicActionsContextValue {
+  playback: Playback
   tracks: BlogMusicTrack[]
   loading: boolean
   currentTrack: BlogPostMusic | null
@@ -145,6 +152,7 @@ export interface BlogMusicContextValue
 const DEFAULT_MUSIC_PROGRESS: BlogMusicProgressValue = {
   currentTime: 0,
   duration: 0,
+  buffered: [], lyrics: [], source: '',
   currentLyricLine: ''
 }
 
@@ -201,6 +209,73 @@ export function parseLrc(lrcText: string): Array<{ time: number; text: string }>
 
 export function useBlogMusicProgress(): BlogMusicProgressValue {
   return useContext(BlogMusicProgressContext)
+}
+
+function lyricAt(parsedLyrics: ReturnType<typeof parseLrc>, targetTime: number) {
+  if (parsedLyrics.length === 0) return -1
+  let lo = 0
+  let hi = parsedLyrics.length - 1
+  let ans = -1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (parsedLyrics[mid].time <= targetTime) {
+      ans = mid
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  return ans
+}
+
+export function MusicSeekBar(props: { duration: number; onSeek: (seconds: number) => void; label: string }) {
+  const progress = useBlogMusicProgress()
+  return <SeekInput key={progress.source} {...props} progress={progress} />
+}
+
+function SeekInput({ duration, onSeek, label, progress }: {
+  duration: number
+  onSeek: (seconds: number) => void
+  label: string
+  progress: BlogMusicProgressValue
+}) {
+  const [gesture] = useState(seekGesture)
+  const [preview, setPreview] = useState<number | null>(null)
+  const value = Math.min(duration, preview ?? progress.currentTime)
+  const percent = (time: number) => duration > 0 ? Math.min(100, 100 * time / duration) + '%' : '0%'
+  const line = preview === null ? '' : progress.lyrics[lyricAt(progress.lyrics, preview)]?.text
+  return (
+    <span className="music-seek">
+      <span className="music-seek-track" aria-hidden="true">
+        {progress.buffered.map(([start, end]) => (
+          <i key={start} style={{ left: percent(start), width: percent(end - start) }} />
+        ))}
+        <b style={{ width: percent(value) }} />
+      </span>
+      <input type="range" min={0} max={duration || 1} step={0.1} disabled={duration <= 0}
+        aria-label={label} aria-valuetext={formatAudioTime(value)} value={value}
+        onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0) return
+          gesture.start(event.pointerId)
+          event.currentTarget.setPointerCapture(event.pointerId)
+          setPreview(value)
+        }}
+        onChange={event => {
+          const time = event.currentTarget.valueAsNumber
+          if (gesture.dragging()) setPreview(time)
+          else onSeek(time)
+        }}
+        onPointerUp={event => {
+          if (!gesture.finish(event.pointerId)) return
+          onSeek(event.currentTarget.valueAsNumber)
+          setPreview(null)
+        }}
+        onLostPointerCapture={event => { if (gesture.finish(event.pointerId)) setPreview(null) }}
+        onPointerCancel={event => { if (gesture.finish(event.pointerId)) setPreview(null) }}
+      />
+      {preview !== null && <output>{formatAudioTime(value)} {line}</output>}
+    </span>
+  )
 }
 
 export function useOptionalBlogMusicActions(): BlogMusicActionsContextValue | null {
@@ -530,10 +605,6 @@ function BlogMusicImmersionModal({
     ? { backgroundImage: `url("${track.coverUrl.replace(/"/g, '\\"')}")` }
     : undefined
 
-  const clampedTime =
-    effectiveDuration > 0 ? Math.min(currentTime, effectiveDuration) : 0
-  const seekPercent =
-    effectiveDuration > 0 ? Math.min(100, Math.max(0, (clampedTime / effectiveDuration) * 100)) : 0
   const displayVol = muted ? 0 : volume
   const volPercent = Math.round(displayVol * 100)
 
@@ -731,18 +802,7 @@ function BlogMusicImmersionModal({
       <footer className="blog-immersion-bottombar">
         <div className="blog-immersion-scrubber-row">
           <span className="blog-immersion-time">{formatAudioTime(currentTime)}</span>
-          <input
-            type="range"
-            className="blog-immersion-scrubber"
-            min={0}
-            max={effectiveDuration > 0 ? effectiveDuration : 100}
-            step={0.1}
-            value={clampedTime}
-            disabled={effectiveDuration <= 0}
-            style={{ '--seek-pct': `${seekPercent.toFixed(2)}%` } as CSSProperties}
-            onChange={(e) => onSeek(Number(e.target.value))}
-            aria-label="播放进度"
-          />
+          <MusicSeekBar duration={effectiveDuration} onSeek={onSeek} label="播放进度" />
           <span className="blog-immersion-time is-end">{formatAudioTime(effectiveDuration)}</span>
         </div>
 
@@ -988,10 +1048,6 @@ function TunerMiniPlayer({
   const { currentTime, duration } = useBlogMusicProgress()
   const effectiveDuration = duration > 0 ? duration : fallbackDuration
   const clampedTime = effectiveDuration > 0 ? Math.min(currentTime, effectiveDuration) : 0
-  const seekPct =
-    effectiveDuration > 0
-      ? Math.min(100, Math.max(0, (clampedTime / effectiveDuration) * 100))
-      : 0
 
   return (
     <div className="blog-tuner-mini-player" role="group" aria-label="试听与进度跳转">
@@ -1004,19 +1060,7 @@ function TunerMiniPlayer({
       >
         <AppIcon name={isPlaying ? 'pause' : 'play'} size={12} />
       </button>
-      <input
-        type="range"
-        className="blog-tuner-mini-seek"
-        min={0}
-        max={effectiveDuration > 0 ? effectiveDuration : 100}
-        step={0.1}
-        value={clampedTime}
-        disabled={effectiveDuration <= 0}
-        style={{ '--seek-pct': `${seekPct.toFixed(2)}%` } as CSSProperties}
-        onChange={(e) => onSeek(Number(e.target.value))}
-        title="拖动进度条可直达副歌 / Drop 段落调参"
-        aria-label="播放进度跳转"
-      />
+      <MusicSeekBar duration={effectiveDuration} onSeek={onSeek} label="播放进度跳转" />
       <span className="blog-tuner-mini-time">
         {formatAudioTime(clampedTime)} / {formatAudioTime(effectiveDuration)}
       </span>
@@ -1902,14 +1946,22 @@ function BlogMusicManagerModal({
     }
   }
 
-  const startEditTrack = (track: BlogMusicTrack) => {
-    setEditingId(track.id)
-    setEditTitle(track.title)
-    setEditArtist(track.artist)
-    setEditAlbum(track.album)
-    setEditLrcText(track.lrcText)
-    setEditCoverMediaId(track.coverMediaId)
-    setEditCoverUrl(track.coverUrl)
+  const editRequest = useRef(0)
+  const startEditTrack = async (summary: BlogMusicTrack) => {
+    const request = ++editRequest.current
+    try {
+      const track = await fetchBlogMusicTrack(summary.id)
+      if (editRequest.current !== request) return
+      setEditingId(track.id)
+      setEditTitle(track.title)
+      setEditArtist(track.artist)
+      setEditAlbum(track.album)
+      setEditLrcText(track.lrcText ?? '')
+      setEditCoverMediaId(track.coverMediaId)
+      setEditCoverUrl(track.coverUrl)
+    } catch (error) {
+      if (request === editRequest.current) showToast('error', getErrorMessage(error, '读取歌曲失败'))
+    }
   }
 
   const handleEditCoverChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -2380,7 +2432,7 @@ function BlogMusicManagerModal({
                         <div className="blog-p2-track-meta">
                           <div className="blog-p2-track-name">
                             <span>{track.title}</span>
-                            {track.lrcText.trim() && (
+                            {track.hasLyrics && (
                               <span className="blog-p2-lrc-tag">LRC</span>
                             )}
                             {track.visualConfig && Object.keys(track.visualConfig).length > 0 && (
@@ -2652,7 +2704,14 @@ export function BlogMusicProvider({
       ? trackToPostMusic(initialTracks[0])
       : null
   )
-  const [isPlaying, setIsPlaying] = useState(false)
+  const [playback, setPlayback] = useState<Playback>({ state: 'idle' })
+  const [engine] = useState(() => playbackEngine(setPlayback))
+  const isPlaying = playback.state === 'playing' || playback.state === 'buffering'
+  const [buffered, setBuffered] = useState<[number, number][]>([])
+  const updateBuffer = (el: HTMLAudioElement) => {
+    const ranges = el.buffered
+    setBuffered(Array.from({ length: ranges.length }, (_, i) => [ranges.start(i), ranges.end(i)]))
+  }
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [muted, setMuted] = useState(false)
@@ -2685,7 +2744,6 @@ export function BlogMusicProvider({
   const audioGraphFailedRef = useRef(false)
   const lrcBoxRef = useRef<HTMLDivElement | null>(null)
   const activeLrcLineRef = useRef<HTMLButtonElement | null>(null)
-  const pendingAutoPlayRef = useRef(false)
   const userInitiatedRef = useRef(false)
   const hydratedInitialRef = useRef<boolean>(Array.isArray(initialTracks))
   const manualRefreshCountRef = useRef(0)
@@ -2970,7 +3028,7 @@ export function BlogMusicProvider({
           if (audioRef.current) {
             audioRef.current.pause()
           }
-          setIsPlaying(false)
+          engine.transition('paused')
           return nextTracks.length > 0 ? trackToPostMusic(nextTracks[0]) : null
         }
         return prev
@@ -3037,6 +3095,8 @@ export function BlogMusicProvider({
       } else {
         audio.crossOrigin = 'anonymous'
       }
+      engine.source()
+      setBuffered([])
       audio.src = targetUrl
       frameAnalyzerRef.current?.reset()
       lastFrameAtRef.current = 0
@@ -3098,9 +3158,7 @@ export function BlogMusicProvider({
           setDuration(0)
         }
         ensureAudioAnalyser()
-        void audio.play().catch(() => {
-          setIsPlaying(false)
-        })
+        void engine.play(audio)
       }
     },
     [
@@ -3165,9 +3223,7 @@ export function BlogMusicProvider({
         setCurrentTime(0)
         setDuration(0)
         ensureAudioAnalyser()
-        void audioRef.current.play().catch(() => {
-          setIsPlaying(false)
-        })
+        void engine.play(audioRef.current)
       }
     },
     [applyAudioElementSrc, ensureAudioAnalyser]
@@ -3203,12 +3259,10 @@ export function BlogMusicProvider({
           setCurrentTime(snap.prevTime > 0 ? snap.prevTime : 0)
           if (snap.prevWasPlaying) {
             resumeAudioContext()
-            void audio.play().catch(() => {
-              setIsPlaying(false)
-            })
+            void engine.play(audio)
           } else {
             audio.pause()
-            setIsPlaying(false)
+            engine.transition('paused')
           }
         }
       } else {
@@ -3219,7 +3273,7 @@ export function BlogMusicProvider({
           audio.removeAttribute('src')
           audio.load()
         }
-        setIsPlaying(false)
+        engine.transition('idle')
         setCurrentTime(0)
         setDuration(0)
       }
@@ -3241,26 +3295,17 @@ export function BlogMusicProvider({
       const enriched = resolveTrackWithLibrary(incoming)
       const audio = audioRef.current
 
-      const isSameSource =
-        currentTrack?.audioUrl === enriched.audioUrl &&
-        (audio?.getAttribute('src') || '') === enriched.audioUrl
-
       setCurrentTrack(enriched)
-
-      if (audio && isSameSource) {
-        audio.muted = muted
-        audio.volume = volume
-        void audio.play().catch(() => {
-          setIsPlaying(false)
-        })
-        return
+      if (!audio) return
+      if (audio.getAttribute('src') !== enriched.audioUrl) {
+        applyAudioElementSrc(enriched.audioUrl)
+        setCurrentTime(0)
+        setDuration(0)
       }
-
-      pendingAutoPlayRef.current = true
-      setCurrentTime(0)
-      setDuration(0)
+      // Start within the original gesture, including on mobile Safari.
+      void engine.play(audio)
     },
-    [currentTrack?.audioUrl, muted, resolveTrackWithLibrary, resumeAudioContext, volume]
+    [applyAudioElementSrc, engine, resolveTrackWithLibrary, resumeAudioContext]
   )
 
   // Sync <audio src> when currentTrack.audioUrl changes (paused during draftPreview session)
@@ -3271,7 +3316,7 @@ export function BlogMusicProvider({
     if (!currentTrack?.audioUrl) {
       audio.pause()
       audio.removeAttribute('src')
-      setIsPlaying(false)
+      engine.transition('idle')
       setCurrentTime(0)
       setDuration(0)
       return
@@ -3280,13 +3325,6 @@ export function BlogMusicProvider({
     const currentAttrSrc = audio.getAttribute('src') || ''
     if (currentAttrSrc !== currentTrack.audioUrl) {
       applyAudioElementSrc(currentTrack.audioUrl)
-    }
-
-    if (pendingAutoPlayRef.current) {
-      pendingAutoPlayRef.current = false
-      void audio.play().catch(() => {
-        setIsPlaying(false)
-      })
     }
   }, [applyAudioElementSrc, currentTrack?.audioUrl])
 
@@ -3298,10 +3336,7 @@ export function BlogMusicProvider({
       if (audio.paused) {
         resumeAudioContext()
         ensureAudioAnalyser()
-        void audio.play().catch(() => {
-          setIsPlaying(false)
-          showToast('error', '无法播放试听音频')
-        })
+        void engine.play(audio)
       } else {
         audio.pause()
       }
@@ -3316,10 +3351,7 @@ export function BlogMusicProvider({
     if (!audio) return
     if (audio.paused) {
       resumeAudioContext()
-      void audio.play().catch(() => {
-        setIsPlaying(false)
-        showToast('error', '无法播放当前音频')
-      })
+      void engine.play(audio)
     } else {
       audio.pause()
     }
@@ -3354,7 +3386,7 @@ export function BlogMusicProvider({
     if (tracks.length === 0) {
       if (audioRef.current && currentTrack) {
         audioRef.current.currentTime = 0
-        void audioRef.current.play().catch(() => setIsPlaying(false))
+        void engine.play(audioRef.current)
       }
       return
     }
@@ -3454,25 +3486,26 @@ export function BlogMusicProvider({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [tunerOpen, managerOpen, immersionOpen, drawerOpen])
 
+  const wantsLyrics = !draftPreviewActive && (isPlaying || drawerOpen || immersionOpen || tunerOpen)
+  useEffect(() => {
+    if (!wantsLyrics || !currentTrack?.trackId) return
+    const index = tracks.findIndex(track => track.id === currentTrack.trackId)
+    if (index < 0) return
+    const track = tracks[index]
+    let active = true
+    void loadLyrics(track).then(lrc => {
+      if (!active) return
+      if (track.hasLyrics) setCurrentTrack(prev => prev?.trackId === track.id && prev.lrc !== lrc ? { ...prev, lrc } : prev)
+      if (tracks.length > 1) void loadLyrics(tracks[(index + 1) % tracks.length]).catch(() => {})
+    }).catch(() => {
+      if (active && (drawerOpen || immersionOpen)) showToast('error', '歌词加载失败，请重新展开歌词')
+    })
+    return () => { active = false }
+  }, [currentTrack?.trackId, tracks, wantsLyrics, drawerOpen, immersionOpen])
+
   const parsedLyrics = useMemo(() => parseLrc(currentTrack?.lrc || ''), [currentTrack?.lrc])
 
-  const activeLyricIndex = useMemo(() => {
-    if (parsedLyrics.length === 0) return -1
-    const targetTime = currentTime + 0.08
-    let lo = 0
-    let hi = parsedLyrics.length - 1
-    let ans = -1
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1
-      if (parsedLyrics[mid].time <= targetTime) {
-        ans = mid
-        lo = mid + 1
-      } else {
-        hi = mid - 1
-      }
-    }
-    return ans
-  }, [parsedLyrics, currentTime])
+  const activeLyricIndex = lyricAt(parsedLyrics, currentTime + 0.08)
 
   const currentLyricLine = activeLyricIndex >= 0 ? parsedLyrics[activeLyricIndex].text : ''
 
@@ -3509,6 +3542,7 @@ export function BlogMusicProvider({
 
   const stableContextValue = useMemo<BlogMusicActionsContextValue>(
     () => ({
+      playback,
       tracks,
       loading,
       currentTrack,
@@ -3544,6 +3578,7 @@ export function BlogMusicProvider({
       stopDraftPreview
     }),
     [
+      playback,
       tracks,
       loading,
       currentTrack,
@@ -3584,9 +3619,12 @@ export function BlogMusicProvider({
     () => ({
       currentTime,
       duration,
-      currentLyricLine
+      currentLyricLine,
+      source: draftPreview?.audioUrl ?? currentTrackKey,
+      buffered,
+      lyrics: draftPreviewActive ? [] : parsedLyrics
     }),
-    [currentTime, duration, currentLyricLine]
+    [currentTime, duration, currentLyricLine, draftPreview?.audioUrl, currentTrackKey, buffered, draftPreviewActive, parsedLyrics]
   )
 
   const displayTrack =
@@ -3603,7 +3641,7 @@ export function BlogMusicProvider({
     if ((!isPlaying && !draftPreviewActive) || ambientMode === 'minimal' || !palette) return undefined
     const isDark = blogTheme === 'dark'
     return {
-      '--blog-link': isDark ? palette.accentDark : palette.accentLight,
+      ...accentRoles(palette, isDark),
       '--blog-link-hover': isDark ? palette.accentDarkHover : palette.accentLightHover,
       '--blog-link-soft': isDark ? palette.accentDarkSoft : palette.accentLightSoft,
       '--blog-link-rgb': isDark ? palette.accentDarkRgb : palette.accentLightRgb
@@ -3642,29 +3680,45 @@ export function BlogMusicProvider({
             const d = e.currentTarget.duration
             if (Number.isFinite(d) && d > 0) setDuration(d)
           }}
-          onPlay={() => {
-            setIsPlaying(true)
+          onProgress={e => updateBuffer(e.currentTarget)}
+          onWaiting={e => { if (!e.currentTarget.paused) engine.transition('buffering') }}
+          onStalled={e => {
+            if (!e.currentTarget.paused && e.currentTarget.readyState < 3) engine.transition('buffering')
+          }}
+          onCanPlay={e => {
+            const el = e.currentTarget
+            updateBuffer(el)
+            if (el.paused && playback.state === 'loading') engine.transition('paused')
+            else if (!el.paused && playback.state === 'buffering') engine.transition('playing')
+          }}
+          onPlaying={e => {
+            if (e.currentTarget.paused) return
+            engine.transition('playing')
             ensureAudioAnalyser()
           }}
-          onPause={() => setIsPlaying(false)}
-          onEnded={() => {
+          onPause={e => {
+            const el = e.currentTarget
+            if (el.paused && !el.ended && !el.error && el.getAttribute('src') && playback.state !== 'error') engine.transition('paused')
+          }}
+          onEnded={e => {
+            if (!e.currentTarget.ended) return
+            engine.transition('ended')
             if (draftPreviewRef.current) {
               const el = audioRef.current
               if (el) {
                 el.currentTime = 0
-                void el.play().catch(() => setIsPlaying(false))
+                void engine.play(el)
               }
               return
             }
             if (tracks.length > 0) {
               nextTrack()
-            } else {
-              setIsPlaying(false)
             }
           }}
           onError={(e) => {
             const el = e.currentTarget
             const failedSrc = el.getAttribute('src') || ''
+            if (!el.error || !failedSrc) return
             // One-shot CORS fallback: a cross-origin host without Access-Control-Allow-Origin
             // rejects crossorigin="anonymous". Retry plain (no visualiser) only while no audio
             // graph exists — after that a tainted element would play pure silence.
@@ -3676,20 +3730,32 @@ export function BlogMusicProvider({
               !corsBlockedUrlsRef.current.has(failedSrc)
             ) {
               corsBlockedUrlsRef.current.add(failedSrc)
+              engine.source()
               el.removeAttribute('crossorigin')
               el.src = failedSrc
               el.load()
               if (userInitiatedRef.current) {
-                void el.play().catch(() => setIsPlaying(false))
+                void engine.play(el)
               }
               return
             }
-            setIsPlaying(false)
-            if (userInitiatedRef.current) {
-              showToast('error', '音频播放失败，请稍后重试')
-            }
+            if (el.error.code === 1) engine.transition('paused')
+            else engine.transition('error', el.error.code === 2 ? '网络中断，音频加载失败' : '音频格式不受支持或文件不可用')
           }}
         />
+        {playback.state === 'error' && createPortal(
+          <div className="music-playback-error" role="alert">
+            {playback.reason}
+            <button type="button" onClick={() => {
+              const audio = audioRef.current
+              if (!audio) return
+              userInitiatedRef.current = true
+              resumeAudioContext()
+              if (audio.error) audio.load()
+              void engine.play(audio)
+            }}>重试</button>
+          </div>, document.body
+        )}
 
         {/* Floating Mini Music Pill (bottom-left) */}
         {showPill &&
@@ -3844,17 +3910,7 @@ export function BlogMusicProvider({
                 <div className="blog-p2-drawer-controls-wrap">
                   <div className="blog-p2-progress-row">
                     <span className="blog-p2-time-mono">{formatAudioTime(currentTime)}</span>
-                    <input
-                      type="range"
-                      className="blog-p2-seek-slider"
-                      min={0}
-                      max={effectiveDuration > 0 ? effectiveDuration : 100}
-                      step={0.1}
-                      value={effectiveDuration > 0 ? Math.min(currentTime, effectiveDuration) : 0}
-                      disabled={effectiveDuration <= 0}
-                      onChange={(e) => seekTo(Number(e.target.value))}
-                      aria-label="播放进度"
-                    />
+                    <MusicSeekBar duration={effectiveDuration} onSeek={seekTo} label="播放进度" />
                     <span className="blog-p2-time-mono">{formatAudioTime(effectiveDuration)}</span>
                   </div>
 

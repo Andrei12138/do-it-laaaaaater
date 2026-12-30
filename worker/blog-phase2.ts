@@ -346,7 +346,8 @@ function parseTrackVisualConfigJson(raw: unknown): Partial<BlogTrackVisualConfig
 
 export function serializeMusicTrack(
   row: Row,
-  blogMediaUrl: (mediaId: string, variant?: 'original' | 'thumb') => string
+  blogMediaUrl: (mediaId: string, variant?: 'original' | 'thumb') => string,
+  summary = false
 ): BlogMusicTrack {
   const audioMediaId = String(row.audio_media_id)
   const coverMediaId = row.cover_media_id ? String(row.cover_media_id) : null
@@ -359,7 +360,9 @@ export function serializeMusicTrack(
     audioUrl: blogMediaUrl(audioMediaId),
     coverMediaId,
     coverUrl: coverMediaId ? blogMediaUrl(coverMediaId) : null,
-    lrcText: String(row.lrc_text || ''),
+    ...(!summary ? { lrcText: String(row.lrc_text || '') } : {}),
+    hasLyrics: Boolean(row.has_lyrics ?? row.lrc_text),
+    updatedAt: Number(row.updated_at || row.created_at),
     durationSec:
       row.duration_sec !== null && row.duration_sec !== undefined ? Number(row.duration_sec) : null,
     sortOrder: Number(row.sort_order || 0),
@@ -518,11 +521,11 @@ export async function handleBlogPhase2Api(
   if (path === '/api/blog/music/tracks' && method === 'GET') {
     if (!auth.owner) return json({ tracks: [] as BlogMusicTrack[] })
     const res = await env.DB.prepare(
-      'SELECT id, user_id, title, artist, album, audio_media_id, cover_media_id, lrc_text, duration_sec, sort_order, visual_config_json, created_at FROM blog_music_tracks WHERE user_id = ? ORDER BY sort_order ASC, created_at DESC'
+      'SELECT id, user_id, title, artist, album, audio_media_id, cover_media_id, length(lrc_text) > 0 AS has_lyrics, updated_at, duration_sec, sort_order, visual_config_json, created_at FROM blog_music_tracks WHERE user_id = ? ORDER BY sort_order ASC, created_at DESC'
     )
       .bind(auth.owner.id)
       .all<Row>()
-    return json({ tracks: res.results.map((r) => serializeMusicTrack(r, blogMediaUrl)) })
+    return json({ tracks: res.results.map((r) => serializeMusicTrack(r, blogMediaUrl, true)) })
   }
 
   if (path === '/api/blog/music/tracks' && method === 'POST') {
@@ -585,6 +588,14 @@ export async function handleBlogPhase2Api(
   const trackItemMatch = path.match(/^\/api\/blog\/music\/tracks\/([^/]+)$/)
   if (trackItemMatch) {
     const trackId = decodeURIComponent(trackItemMatch[1])
+
+    if (method === 'GET') {
+      if (!auth.owner) throw new ApiError(404, '曲目不存在')
+      const track = await env.DB.prepare('SELECT * FROM blog_music_tracks WHERE id = ? AND user_id = ?')
+        .bind(trackId, auth.owner.id).first<Row>()
+      if (!track) throw new ApiError(404, '曲目不存在')
+      return json(serializeMusicTrack(track, blogMediaUrl))
+    }
 
     if (method === 'PATCH') {
       const owner = requireOwner(auth)
@@ -649,7 +660,8 @@ export async function handleBlogPhase2Api(
       }
 
       if (fields.length) {
-        values.push(trackId, owner.id)
+        fields.push('updated_at = MAX(updated_at + 1, created_at + 1, ?)')
+        values.push(Date.now(), trackId, owner.id)
         await env.DB.prepare(
           `UPDATE blog_music_tracks SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`
         )

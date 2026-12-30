@@ -351,6 +351,29 @@ export async function uploadBlogFile(
   return res.media[0]
 }
 
+export function fetchBlogMusicTrack(id: string) {
+  return blogRequest<BlogMusicTrack>('/api/blog/music/tracks/' + encodeURIComponent(id))
+}
+
+const lyrics = new Map<string, Promise<string>>()
+
+export function loadLyrics(track: BlogMusicTrack) {
+  if (!track.hasLyrics) return Promise.resolve('')
+  const key = track.id + ':' + track.updatedAt
+  const hit = lyrics.get(key)
+  if (hit) return hit
+  const pending = fetchBlogMusicTrack(track.id).then(detail => {
+    if (detail.updatedAt !== track.updatedAt) lyrics.delete(key)
+    return detail.lrcText ?? ''
+  }).catch(error => {
+    lyrics.delete(key)
+    throw error
+  })
+  if (lyrics.size >= 32) lyrics.delete(lyrics.keys().next().value!)
+  lyrics.set(key, pending)
+  return pending
+}
+
 export function fetchBlogMusicTracks(): Promise<{ tracks: BlogMusicTrack[] }> {
   return blogRequest<{ tracks: BlogMusicTrack[] }>('/api/blog/music/tracks')
 }

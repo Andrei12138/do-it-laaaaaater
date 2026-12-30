@@ -1319,6 +1319,11 @@ describe('Phase 2 Worker 接口集成测试', () => {
     )
     const bootWithTrack = (await bootWithTrackRes.json()) as { tracks: BlogMusicTrack[] }
     expect(bootWithTrack.tracks).toHaveLength(1)
+    expect(bootWithTrack.tracks[0].hasLyrics).toBe(true)
+    expect(bootWithTrack.tracks[0]).not.toHaveProperty('lrcText')
+    expect(listedTracks[0]).not.toHaveProperty('lrcText')
+    const detail = await handleBlogApi(new Request('https://blog.example.com/api/blog/music/tracks/' + track.id), env, ctx)
+    expect(await detail.json()).toMatchObject({ id: track.id, lrcText: track.lrcText, updatedAt: listedTracks[0].updatedAt })
     expect(bootWithTrack.tracks[0].visualConfig).toEqual({
       effect: 'threads',
       speed: 1.3,

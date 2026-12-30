@@ -303,7 +303,9 @@ export interface BlogMusicTrack {
   audioUrl: string
   coverMediaId: string | null
   coverUrl: string | null
-  lrcText: string
+  lrcText?: string
+  hasLyrics: boolean
+  updatedAt: number
   durationSec: number | null
   sortOrder: number
   visualConfig: Partial<BlogTrackVisualConfig>

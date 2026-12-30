@@ -1,3 +1,4 @@
+import { accentRoles } from '../../blog-ambient'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { errorMessage } from '../../api-error'
@@ -399,7 +400,7 @@ export function BlogSettingsModal({ open, profile, onClose, onSaved }: BlogSetti
     if (!musicCtx?.isPlaying || activeAmbientMode === 'minimal' || !palette) return undefined
     const isDark = blogTheme === 'dark'
     return {
-      '--blog-link': isDark ? palette.accentDark : palette.accentLight,
+      ...accentRoles(palette, isDark),
       '--blog-link-hover': isDark ? palette.accentDarkHover : palette.accentLightHover,
       '--blog-link-soft': isDark ? palette.accentDarkSoft : palette.accentLightSoft,
       '--blog-link-rgb': isDark ? palette.accentDarkRgb : palette.accentLightRgb

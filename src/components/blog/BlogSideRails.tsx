@@ -19,6 +19,7 @@ import { generateExcerpt, type TocHeading } from '../../blog-markdown'
 import {
   parseLrc,
   useBlogMusicActions,
+  MusicSeekBar,
   useBlogMusicProgress
 } from '../../blog-music'
 import type {
@@ -724,10 +725,6 @@ function MusicRailWidget({ isOwner }: BlogSideRailDataProps) {
 
   const displayVol = muted ? 0 : volume
   const volPercent = Math.round(displayVol * 100)
-  const seekPercent =
-    effectiveDuration > 0
-      ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100))
-      : 0
   const effectMeta = getAmbientEffectMeta(activeVisualConfig.effect)
   const ambientLabel = ambientMode === 'minimal' ? '特效关' : effectMeta.name
   const showTuner = isOwner && Boolean(currentTrack)
@@ -819,18 +816,7 @@ function MusicRailWidget({ isOwner }: BlogSideRailDataProps) {
       </button>
 
       <div className="blog-rail-music-progress">
-        <input
-          type="range"
-          className="blog-rail-music-seek"
-          min={0}
-          max={effectiveDuration > 0 ? effectiveDuration : 100}
-          step={0.1}
-          value={effectiveDuration > 0 ? Math.min(currentTime, effectiveDuration) : 0}
-          disabled={effectiveDuration <= 0}
-          style={{ '--seek-pct': `${seekPercent.toFixed(2)}%` } as CSSProperties}
-          onChange={(event) => seekTo(Number(event.target.value))}
-          aria-label="音乐播放进度"
-        />
+        <MusicSeekBar duration={effectiveDuration} onSeek={seekTo} label="音乐播放进度" />
         <div className="blog-rail-music-times">
           <span>{formatAudioTime(currentTime)}</span>
           <span>{formatAudioTime(effectiveDuration)}</span>

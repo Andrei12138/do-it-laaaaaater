@@ -736,11 +736,20 @@ it('媒体权限切换后重新鉴权并保留范围与条件响应', async () =
     handleBlogApi(new Request('https://blog.example.com/api/blog/media/file', { headers, method }), env, ctx)
   const partial = await get({ range: 'bytes=1-2' })
   expect(partial.status).toBe(206)
+  expect((await get({ range: 'bytes=1-2', 'if-range': '"v1"' })).status).toBe(206)
+  const full = await get({ range: 'bytes=8-', 'if-range': '"old"' })
+  expect(full.status).toBe(200)
+  expect((await full.arrayBuffer()).byteLength).toBe(3)
   expect(partial.headers.get('cache-control')).toBe('public, max-age=60, must-revalidate')
   expect(partial.headers.get('etag')).toBe('"v1"')
   expect([...new Uint8Array(await partial.arrayBuffer())]).toEqual([2, 3])
   expect((await get({ range: 'bytes=5-' })).status).toBe(416)
   expect((await get({ 'if-none-match': '"v1"' }, 'HEAD')).status).toBe(304)
+  const row = mediaRows.get('file')!
+  row.public_track = 1
+  posts[0].visibility = 'private'
+  expect((await get({ range: 'bytes=0-' })).status).toBe(206)
+  row.public_track = 0
   const cookie = await ownerCookie()
   for (const visibility of ['private', 'password']) {
     posts[0].visibility = visibility

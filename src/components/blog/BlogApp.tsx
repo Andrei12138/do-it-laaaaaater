@@ -1,3 +1,4 @@
+import { accentRoles } from '../../blog-ambient'
 import type { PreparedImport } from './BlogComposerModal'
 import {
   Suspense,
@@ -984,16 +985,14 @@ function BlogAppInner({
 
   const ambientThemeStyle = useMemo<CSSProperties | undefined>(() => {
     if (!ambientActive || !palette) return undefined
-    const activeAccent = darkMode ? palette.accentDark : palette.accentLight
     const activeAccentHover = darkMode ? palette.accentDarkHover : palette.accentLightHover
     const activeAccentSoft = darkMode ? palette.accentDarkSoft : palette.accentLightSoft
     const activeAccentRgb = darkMode ? palette.accentDarkRgb : palette.accentLightRgb
     return {
-      '--blog-link': activeAccent,
+      ...accentRoles(palette, darkMode),
       '--blog-link-hover': activeAccentHover,
       '--blog-link-soft': activeAccentSoft,
       '--blog-link-rgb': activeAccentRgb,
-      '--accent': activeAccent,
       '--accent-hover': activeAccentHover,
       '--accent-soft': activeAccentSoft,
       '--blog-ambient-a': palette.glowA,

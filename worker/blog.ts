@@ -2038,7 +2038,11 @@ async function handleBlogApiInner(
     const wantsThumb = url.searchParams.get('variant') === 'thumb'
     const rangeHeader = request.headers.get('range')
     const row = await env.DB.prepare(
-      'SELECT id, user_id, storage_key, thumb_key, mime_type, thumb_mime_type, paired_media_id FROM blog_media WHERE id = ?'
+      `SELECT id, user_id, storage_key, thumb_key, mime_type, thumb_mime_type, paired_media_id,
+        EXISTS (SELECT 1 FROM blog_media_refs r
+          WHERE r.user_id = blog_media.user_id AND r.media_id = blog_media.id
+            AND r.source_type = 'track' AND r.visibility = 'public') AS public_track
+       FROM blog_media WHERE id = ?`
     )
       .bind(mediaId)
       .first<Row>()
@@ -2046,7 +2050,7 @@ async function handleBlogApiInner(
 
     const ownerId = row.user_id ? String(row.user_id) : ''
     const pairedMediaId = row.paired_media_id ? String(row.paired_media_id) : null
-    const scope = ownerId
+    const scope = row.public_track === 1 ? { kind: 'public' } as const : ownerId
       ? await resolveBlogMediaAccessScope(env, ownerId, mediaId, pairedMediaId)
       : ({ kind: 'unreferenced' } as const)
 
@@ -2094,10 +2098,10 @@ async function handleBlogApiInner(
       })
     }
 
-    if (rangeHeader !== null) {
-      const headObj = await env.IMAGES.head(key)
-      if (!headObj) throw new ApiError(404, '媒体文件不存在')
-
+    const ifRange = request.headers.get('if-range')
+    const headObj = rangeHeader !== null ? await env.IMAGES.head(key) : null
+    if (rangeHeader !== null && !headObj) throw new ApiError(404, '媒体文件不存在')
+    if (rangeHeader !== null && headObj && (ifRange === null || ifRange === headObj.httpEtag)) {
       const range = parseByteRange(rangeHeader, headObj.size)
       if (!range) {
         return new Response(null, {
@@ -2206,7 +2210,7 @@ async function handleBlogApiInner(
       loadBlogBootstrap(env, auth.owner, auth.isOwner),
       queryBlogPostsPage(env, request, auth, { page: 1, limit: 15 }),
       env.DB.prepare(
-        'SELECT id, user_id, title, artist, album, audio_media_id, cover_media_id, lrc_text, duration_sec, sort_order, visual_config_json, created_at FROM blog_music_tracks WHERE user_id = ? ORDER BY sort_order ASC, created_at DESC'
+        'SELECT id, user_id, title, artist, album, audio_media_id, cover_media_id, length(lrc_text) > 0 AS has_lyrics, updated_at, duration_sec, sort_order, visual_config_json, created_at FROM blog_music_tracks WHERE user_id = ? ORDER BY sort_order ASC, created_at DESC'
       )
         .bind(auth.owner.id)
         .all<Row>()
@@ -2223,7 +2227,7 @@ async function handleBlogApiInner(
     return json({
       ...bootstrap,
       initialPosts,
-      tracks: tracksRes.results.map((r) => serializeMusicTrack(r, blogMediaUrl)),
+      tracks: tracksRes.results.map((r) => serializeMusicTrack(r, blogMediaUrl, true)),
       railSummary
     })
   }

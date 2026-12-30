@@ -12,11 +12,11 @@ export type {
 } from './blog-types'
 
 export interface BlogAmbientPalette {
-  accentLight: string       // hex clamped to WCAG-legible lightness 36%-46% on white
+  accentLight: string
   accentLightHover: string
   accentLightSoft: string   // rgba(..., 0.10)
   accentLightRgb: string    // 'r, g, b'
-  accentDark: string        // luminous hue clamped to lightness 66%-76% on dark
+  accentDark: string
   accentDarkHover: string
   accentDarkSoft: string    // rgba(..., 0.16)
   accentDarkRgb: string     // 'r, g, b'
@@ -210,59 +210,47 @@ function crispGlowLightness(hue: number, targetLight: number, minLight = 0.52, m
   return clamp(targetLight, floor, maxLight)
 }
 
-/**
- * Derives a WCAG-legible accent on white (#ffffff) with HSL lightness strictly within 36%-46%,
- * stepping lightness down toward 36% for bright yellow/green/cyan hues so contrast stays crisp.
- */
-function deriveLightAccent(hue: number, sat: number): {
-  accent: [number, number, number]
-  hover: [number, number, number]
-} {
-  const s = clamp(sat, 0.58, 0.88)
-  let bestL = 0.44
-  for (let l = 0.46; l >= 0.36; l -= 0.01) {
-    const candidate = hslToRgb(hue, s, l)
-    const ratio = contrastRatio(1.0, relativeLuminance(candidate))
-    bestL = l
-    if (ratio >= 4.5) break
-  }
-  bestL = clamp(bestL, 0.36, 0.46)
-  const hoverL = clamp(bestL - 0.06, 0.28, 0.40)
-  return {
-    accent: hslToRgb(hue, s, bestL),
-    hover: hslToRgb(hue, clamp(s + 0.04, 0.58, 0.92), hoverL)
-  }
+type Rgb = [number, number, number]
+
+export function colorContrast(a: string, b: string) {
+  const luminance = (hex: string) => relativeLuminance([1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as Rgb)
+  return contrastRatio(luminance(a), luminance(b))
 }
 
-/**
- * Derives a luminous accent on dark (#1a1a1e) with HSL lightness strictly within 66%-76%.
- */
-function deriveDarkAccent(hue: number, sat: number): {
-  accent: [number, number, number]
-  hover: [number, number, number]
-} {
-  const darkSurfaceLum = relativeLuminance([26, 26, 30])
-  const s = clamp(sat, 0.64, 0.92)
-  let bestL = 0.70
-  for (let l = 0.66; l <= 0.76; l += 0.01) {
-    const candidate = hslToRgb(hue, s, l)
-    const ratio = contrastRatio(relativeLuminance(candidate), darkSurfaceLum)
-    bestL = l
-    if (ratio >= 5.2) break
+function deriveAccent(hue: number, saturation: number, dark: boolean) {
+  const surface = dark ? '#24252a' : '#f2f3f5'
+  const direction = dark ? 1 : -1
+  const sat = clamp(saturation, 0.58, 0.92)
+  const at = (step: number) => hslToRgb(hue, sat, clamp((dark ? 0.66 : 0.46) + direction * step / 100, 0, 1))
+  for (let step = 0; step <= 46; step++) {
+    const accent = at(step)
+    if (colorContrast(rgbToHex(...accent), surface) >= 4.5) return { accent, hover: at(step + 6) }
   }
-  bestL = clamp(bestL, 0.66, 0.76)
-  const hoverL = clamp(bestL + 0.06, 0.72, 0.84)
+  const fallback: Rgb = dark ? [139, 149, 249] : [67, 64, 214]
+  return { accent: fallback, hover: fallback }
+}
+
+export function accentRoles(palette: BlogAmbientPalette, dark: boolean) {
+  const surface = dark ? '#24252a' : '#f2f3f5'
+  const candidate = dark ? palette.accentDark : palette.accentLight
+  const fallback = dark ? DEFAULT_AMBIENT_PALETTE.accentDark : DEFAULT_AMBIENT_PALETTE.accentLight
+  const accent = colorContrast(candidate, surface) >= 3 ? candidate : fallback
+  const text = colorContrast(accent, surface) >= 4.5 ? accent : fallback
+  const solid = accent
   return {
-    accent: hslToRgb(hue, s, bestL),
-    hover: hslToRgb(hue, clamp(s + 0.04, 0.64, 0.95), hoverL)
+    '--accent': accent,
+    '--accent-text': text,
+    '--accent-solid': solid,
+    '--on-accent': colorContrast(solid, '#000000') >= colorContrast(solid, '#ffffff') ? '#000000' : '#ffffff',
+    '--blog-link': text
   }
 }
 
 function buildMonochromePalette(avgLum: number): BlogAmbientPalette {
   // Cool slate-indigo editorial triad tuned by grayscale cover brightness
   const primaryHue = avgLum > 0.55 ? 236 : 226
-  const light = deriveLightAccent(primaryHue, 0.66)
-  const dark = deriveDarkAccent(primaryHue, 0.74)
+  const light = deriveAccent(primaryHue, 0.66, false)
+  const dark = deriveAccent(primaryHue, 0.74, true)
 
   const glowA = hslToRgb(primaryHue, 0.76, 0.57)
   const glowB = hslToRgb(normalizeHue(primaryHue + 36), 0.78, 0.60)
@@ -411,8 +399,8 @@ export function computePaletteFromPixels(data: Uint8ClampedArray): BlogAmbientPa
     ? crispGlowLightness(distinctTertiary.hue, distinctTertiary.light, 0.54, 0.66)
     : crispGlowLightness(tertiaryHue, 0.60, 0.56, 0.66)
 
-  const light = deriveLightAccent(primary.hue, primary.sat)
-  const dark = deriveDarkAccent(primary.hue, primary.sat)
+  const light = deriveAccent(primary.hue, primary.sat, false)
+  const dark = deriveAccent(primary.hue, primary.sat, true)
 
   const glowA = hslToRgb(
     primary.hue,
