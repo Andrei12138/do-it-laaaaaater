@@ -5,6 +5,7 @@ import { PwaUpdatePrompt } from './components/PwaUpdatePrompt'
 import { ToastHost } from './components/Toast'
 import { registerPwa } from './pwa'
 import './styles.css'
+import './exhibition.css'
 
 const PRELOAD_RELOAD_KEY = 'do-it-laaaaaater.preload-reload'
 

@@ -20,7 +20,7 @@ const PLAY_CARDS_PER_SEC = 0.28
 const SPRING_OMEGA = 16.5
 /** Dwell pause (ms) before resuming continuous play after manual nudge/drag while playing. */
 const PLAY_RESUME_DWELL_MS = 420
-const DRAG_ACTIVATE_PX = 6
+const DRAG_ACTIVATE_PX = 12
 const WHEEL_STEP_THRESHOLD = 46
 
 export interface CoverFlowViewProps {
@@ -142,7 +142,7 @@ function computeCardVisuals(delta: number, cardWidth: number, stageWidth: number
   // Bell-curve scale with zero derivative kink at delta=0
   const scale = 0.64 + 0.36 * Math.exp(-0.52 * delta * delta)
   // Architectural inward 3D Cover Flow pivot (0deg at center, ~±14deg at ±1, ~±21deg at ±2)
-  const rotateY = -23.5 * Math.tanh(delta * 0.68)
+  const rotateY = -16 * Math.tanh(delta * 0.68)
   // Smooth cosine falloff reaching 0.00 before ±3.42 so edge slot mount/unmount is 100% invisible
   const fadeRadius = stageWidth <= 620 ? 2.45 : 3.42
   const norm = Math.min(1, abs / fadeRadius)
@@ -244,6 +244,8 @@ export function CoverFlowView({
       const delta = count <= 1 ? 0 : slotIndex - pos
       const { x, y, scale, rotateY, opacity, shade, zIndex } = computeCardVisuals(delta, cardW, width, compact)
       el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)}) rotateY(${rotateY.toFixed(2)}deg)`
+      const distance = Math.min(1, Math.abs(delta))
+      el.style.filter = 'saturate(' + (1 - .55 * distance) + ') brightness(' + (1 - .33 * distance) + ')'
       el.style.opacity = opacity.toFixed(3)
       el.style.zIndex = String(zIndex)
       el.style.setProperty('--cf-shade', shade.toFixed(3))
@@ -625,7 +627,7 @@ export function CoverFlowView({
 
     if (!drag.dragging) {
       if (Math.abs(dx) < DRAG_ACTIVATE_PX && Math.abs(dy) < DRAG_ACTIVATE_PX) return
-      if (Math.abs(dy) > Math.abs(dx) * 1.1) {
+      if (Math.abs(dx) < Math.abs(dy) * 1.3) {
         dragRef.current = null
         return
       }

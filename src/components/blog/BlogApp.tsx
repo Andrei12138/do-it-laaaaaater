@@ -395,7 +395,8 @@ function BlogAppInner({
 
   // Archives state
   const [archiveItems, setArchiveItems] = useState<BlogArchiveItem[]>([])
-  const [archivesLoading, setArchivesLoading] = useState(false)
+  const [archivesLoading, setArchivesLoading] = useState(true)
+  const [archiveError, setArchiveError] = useState('')
   const [archivesRefreshTick, setArchivesRefreshTick] = useState(0)
 
   // Detail state
@@ -672,6 +673,7 @@ function BlogAppInner({
     if (route.kind !== 'archives') return
     let cancelled = false
     setArchivesLoading(true)
+    setArchiveError('')
     void (async () => {
       try {
         const res = await fetchBlogArchives()
@@ -679,7 +681,7 @@ function BlogAppInner({
         setArchiveItems(res.items)
       } catch (err) {
         if (cancelled) return
-        showToast('error', errorMessage(err))
+        setArchiveError(errorMessage(err))
       } finally {
         if (!cancelled) setArchivesLoading(false)
       }
@@ -1386,6 +1388,8 @@ function BlogAppInner({
             {route.kind === 'archives' && (
               <BlogArchivesView
                 items={archiveItems}
+                error={archiveError}
+                retry={() => setArchivesRefreshTick(t => t + 1)}
                 loading={archivesLoading}
                 profile={profile}
                 onBack={() => onNavigate('/')}

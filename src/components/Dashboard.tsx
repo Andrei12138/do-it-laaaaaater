@@ -1,3 +1,4 @@
+import { DelayedSkeleton, Segment, segments, readPreference } from './Segments'
 import { submitBatches } from '../bulk'
 import {
   useCallback,
@@ -22,7 +23,7 @@ import {
   getOfflineQueueSummaries,
   useOfflineRuntime
 } from '../offline-store'
-import { useSyncStatus } from '../sync-status'
+import { currentSyncPhase, useSyncStatus } from '../sync-status'
 import type {
   AppPreferences,
   BulkItemChanges,
@@ -825,7 +826,7 @@ function ItemEntry({
         )}
       </div>
 
-      {cover && (
+      {cover ? (
         <button
           type="button"
           className="fig-row-thumb"
@@ -841,12 +842,11 @@ function ItemEntry({
             <span className="fig-row-thumb-count">{manual.length}</span>
           )}
         </button>
-      )}
+      ) : <span className="fig-row-thumb fig-row-placeholder" aria-hidden="true"><AppIcon name={kindIcon} size={20} /></span>}
 
       <div className="fig-row-main">
         <div className="fig-row-title-line">
           <h3 className="fig-row-title">{titleElement}</h3>
-          {planBadge}
           {generatingCover && (
             <span className="badge badge-indigo fig-generating-badge">
               <AppIcon name="sparkles" size={11} />生成封面中…
@@ -891,6 +891,10 @@ function ItemEntry({
       </div>
 
       <div className="fig-row-actions">
+        {!selectionMode && !trashMode && item.status === 'pending' &&
+          <button className="row-plan" aria-label="安排计划" disabled={busy} onClick={() => setPlanOpen(true)}>
+            {planBadge || <AppIcon name="calendar" size={15} />}
+          </button>}
         {trashMode ? (
           <>
             <button type="button" className="btn btn-subtle btn-sm" disabled={busy} onClick={() => void onRestore()}>
@@ -952,9 +956,28 @@ export function Dashboard({
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(initialSidebarCollapsed)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [itemError, setError] = useState('')
+  const [referenceError, setReferenceError] = useState('')
+  const error = itemError || referenceError
   const [now, setNow] = useState(Date.now)
 
+  const [density, setDensity] = useState(() => readPreference('desk.density', 'comfortable'))
+  const [collapsed, collapse] = useState<string[]>(() => {
+    const value = readPreference('desk.groups', [])
+    return Array.isArray(value) ? value : []
+  })
+  const [light, setLight] = useState(() => {
+    try { return localStorage.getItem('do-it-laaaaaater.blog.theme.v1') === 'light' }
+    catch { return false }
+  })
+  const [filtersOpen, showFilters] = useState(false)
+  const [bulkMore, showBulkMore] = useState(false)
+  useEffect(() => {
+    try {
+      localStorage.setItem('desk.density', JSON.stringify(density))
+      localStorage.setItem('desk.groups', JSON.stringify(collapsed))
+    } catch { /* Session only */ }
+  }, [density, collapsed])
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [bulkProgress, setBulkProgress] = useState('')
@@ -1047,6 +1070,7 @@ export function Dashboard({
       api<Category[]>('/api/categories'),
       api<AppPreferences>('/api/preferences')
     ])
+    setReferenceError('')
     setCategories(nextCategories)
     setPreferences(nextPreferences)
     return nextCategories
@@ -1096,7 +1120,7 @@ export function Dashboard({
     })
     void refreshReferences()
       .then(() => { refsSettled = true })
-      .catch((requestError) => setError(errorMessage(requestError)))
+      .catch((requestError) => setReferenceError(errorMessage(requestError)))
     void refreshItems(true).finally(() => { itemsSettled = true })
     return () => { active = false }
   }, [refreshItems, refreshReferences])
@@ -1139,7 +1163,8 @@ export function Dashboard({
   }, [sidebarCollapsed])
 
   useEffect(() => {
-    setSelectedIds((current) => new Set([...current].filter((id) => items.some((item) => item.id === id))))
+    const visible = new Set(items.map(item => item.id))
+    setSelectedIds(current => current.size ? new Set([...current].filter(id => visible.has(id))) : current)
   }, [items])
 
   useEffect(() => {
@@ -1192,6 +1217,10 @@ export function Dashboard({
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (overlay || focusMode) return
+      if (filtersOpen) {
+        if (event.key === "Escape") showFilters(false)
+        return
+      }
       if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
       if (editableTarget(event.target)) return
       // Floating menus / sheets / popovers own Escape and the letter keys while open.
@@ -1298,6 +1327,7 @@ export function Dashboard({
     bulkCatOpen,
     bulkScheduleOpen,
     filters.q,
+    filtersOpen,
     filters.trash,
     focusMode,
     items.length,
@@ -1341,7 +1371,8 @@ export function Dashboard({
       const result = new Map<string, LibraryItem[]>()
       items.forEach((item) => {
         const key = dayKey(item.trashedAt || item.updatedAt)
-        result.set(key, [...(result.get(key) || []), item])
+        if (!result.has(key)) result.set(key, [])
+        result.get(key)!.push(item)
       })
       return Array.from(result.entries()).map(([key, groupItems]) => ({
         key: 'trash-' + key,
@@ -1359,7 +1390,8 @@ export function Dashboard({
       const today = chinaToday()
       items.forEach((item) => {
         if (item.plannedFor) {
-          planned.set(item.plannedFor, [...(planned.get(item.plannedFor) || []), item])
+          if (!planned.has(item.plannedFor)) planned.set(item.plannedFor, [])
+          planned.get(item.plannedFor)!.push(item)
         } else {
           unplanned.push(item)
         }
@@ -1379,7 +1411,8 @@ export function Dashboard({
     items.forEach((item) => {
       const ts = filters.sort === 'recently_completed' ? (item.completedAt || item.createdAt) : item.createdAt
       const key = dayKey(ts)
-      result.set(key, [...(result.get(key) || []), item])
+      if (!result.has(key)) result.set(key, [])
+      result.get(key)!.push(item)
     })
     return Array.from(result.entries()).map(([key, groupItems]) => ({
       key,
@@ -1433,8 +1466,9 @@ export function Dashboard({
     if (saved) {
       setAllItems((current) => [saved, ...current.filter((entry) => entry.id !== saved.id)])
     }
+    const savedLocally = !navigator.onLine || currentSyncPhase() === "queued"
     await reloadAll()
-    notifySuccess('已保存')
+    notifySuccess(savedLocally ? '已保存 · 离线待同步' : '已保存')
     if (triggerAutoCover && saved && shouldAutoGenerateCover(saved, preferencesRef.current)) {
       void generateItemCover(saved, { auto: true })
     }
@@ -1757,19 +1791,20 @@ export function Dashboard({
   }
 
   function exitSelection() {
+    showBulkMore(false)
     setSelectionMode(false)
     setSelectedIds(new Set())
   }
 
-  function selectQuickView(view: 'pending' | 'today' | 'planned' | 'starred' | 'completed' | 'trash') {
+  function selectQuickView(view: 'all' | 'pending' | 'today' | 'planned' | 'starred' | 'completed' | 'trash') {
     setMobileMoreOpen(false)
     exitSelection()
-    if (view === 'pending') {
+    if (view === 'pending' || view === 'all') {
       setTodayOverdueOnly(false)
       setFilters((current) => ({
         ...current,
         trash: 'active',
-        status: 'pending',
+        status: view === 'all' ? 'all' : 'pending',
         priority: 'all',
         category: '',
         sort: current.sort === 'recently_completed' ? 'smart' : current.sort
@@ -1954,7 +1989,7 @@ export function Dashboard({
       : (categories.find((category) => category.id === filters.category)?.name || '类别')
     filterChips.push({ key: 'category', label: `类别：${categoryLabel}`, clear: () => setFilters((current) => ({ ...current, category: '' })) })
   }
-  if (filters.priority !== 'all') {
+  if (!todayOverdueOnly && filters.priority !== 'all') {
     filterChips.push({
       key: 'priority',
       label: filters.priority === 'starred' ? '仅星标' : '仅计划处理',
@@ -1962,12 +1997,12 @@ export function Dashboard({
     })
   }
   if (todayOverdueOnly) {
-    filterChips.push({ key: 'today', label: '今日与逾期', clear: () => setTodayOverdueOnly(false) })
+    filterChips.push({ key: 'today', label: '今日与逾期', clear: () => selectQuickView('pending') })
   }
   if (filters.date) {
     filterChips.push({ key: 'date', label: `日期：${filters.date}`, clear: () => setFilters((current) => ({ ...current, date: '' })) })
   }
-  if (filterChips.length && filters.trash === 'active' && filters.status !== 'pending') {
+  if (filters.trash === 'active' && filters.status !== 'pending') {
     filterChips.push({
       key: 'status',
       label: filters.status === 'completed' ? '状态：已完成' : '状态：全部',
@@ -1975,7 +2010,7 @@ export function Dashboard({
     })
   }
 
-  const renderItems = (groupItems: LibraryItem[]) => (
+  const renderChunk = (groupItems: LibraryItem[]) => (
     <div className={viewMode === 'gallery' ? 'fig-gallery-grid' : 'fig-list'}>
       {groupItems.map((item) => (
         <ItemEntry
@@ -2008,8 +2043,17 @@ export function Dashboard({
     </div>
   )
 
+  const rowEstimate = viewMode === 'gallery'
+    ? window.innerWidth < 500 ? 420 : window.innerWidth < 900 ? 210 : 104
+    : density === 'compact' ? 68 : 92
+  const renderItems = (rows: LibraryItem[]) => rows.length <= 60 && items.length <= 300 ? renderChunk(rows) :
+    segments(rows).map((chunk,i) => <Segment key={viewMode + density + i}
+      estimate={chunk.length * rowEstimate}>
+      {() => renderChunk(chunk)}
+    </Segment>)
+
   return (
-    <div className="fig-app" onDragOver={dropOnMain}>
+    <div data-density={density} data-desk={light ? 'light' : 'dark'} className="fig-app" onDragOver={dropOnMain}>
       {/* Flat 64px Top Header */}
       <header className="fig-header">
         <div className="fig-header-inner">
@@ -2240,50 +2284,6 @@ export function Dashboard({
         </button>
       </AnchoredMenu>
 
-      {/* Mobile Horizontal Scrollable Category Pill Rail (<900px) */}
-      <nav className="fig-mobile-cats" aria-label="移动端快速类别">
-        <button
-          type="button"
-          className={`pill${activeQuickView === 'pending' && !filters.category ? ' is-active' : ''}`}
-          onClick={() => selectQuickView('pending')}
-        >
-          待处理 <span className="fig-mono">{counts.pending}</span>
-        </button>
-        <button
-          type="button"
-          className={`pill${activeQuickView === 'today' ? ' is-active' : ''}`}
-          onClick={() => selectQuickView('today')}
-        >
-          今日 <span className="fig-mono">{counts.todayOverdue}</span>
-        </button>
-        <button
-          type="button"
-          className={`pill${activeQuickView === 'starred' ? ' is-active' : ''}`}
-          onClick={() => selectQuickView('starred')}
-        >
-          星标 <span className="fig-mono">{counts.starred}</span>
-        </button>
-        <button
-          type="button"
-          className={`pill${filters.category === 'uncategorized' ? ' is-active' : ''}`}
-          onClick={() => selectCategory('uncategorized')}
-        >
-          <span className="cat-dot" style={{ backgroundColor: '#b5b5b5' }} aria-hidden="true" />
-          未分类
-        </button>
-        {categories.map((category) => (
-          <button
-            key={category.id}
-            type="button"
-            className={`pill${filters.category === category.id ? ' is-active' : ''}`}
-            onClick={() => selectCategory(category.id)}
-          >
-            <span className="cat-dot" style={{ backgroundColor: category.color }} aria-hidden="true" />
-            {category.name}
-          </button>
-        ))}
-      </nav>
-
       {/* Main Shell: Collapsible Left Sidebar + Workspace */}
       <div className={`fig-shell${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
         <aside className="fig-sidebar" aria-label="侧边导航">
@@ -2417,7 +2417,7 @@ export function Dashboard({
             <div className="fig-workspace-head">
               <div className="fig-workspace-title-group">
                 <h1 className="fig-view-title">{viewTitle}</h1>
-                <span className="fig-view-count">{loading ? '…' : items.length}</span>
+                <span className="fig-view-count">{loading && !items.length ? '…' : itemIndexById.size}</span>
               </div>
 
               <div className="fig-workspace-actions">
@@ -2486,7 +2486,27 @@ export function Dashboard({
               </div>
             </div>
 
-            <div className="fig-filter-bar">
+            <div className="desk-head">
+              <nav className="desk-tabs" aria-label="快速筛选">
+                {(['all','today','planned','starred','completed','trash'] as const).map((view,i) =>
+                  <button key={view} className="pill"
+                    aria-pressed={(filters.priority === 'planned' && !todayOverdueOnly ? 'planned' : filters.status === 'all' && !activeQuickView ? 'all' : activeQuickView) === view}
+                    onClick={() => selectQuickView(view)}>{['全部','今天','计划','星标','已完成','回收站'][i]}</button>)}
+              </nav>
+              <div className="desk-options">
+                <button className="pill phone-only" onClick={() => showFilters(true)}>筛选与排序</button>
+                <button className="pill" onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}>
+                  {density === 'compact' ? '紧凑' : '舒适'}
+                </button>
+                <button className="pill" onClick={() => {
+                  setLight(!light)
+                  try { localStorage.setItem('do-it-laaaaaater.blog.theme.v1', light ? 'dark' : 'light') } catch { /* Session only */ }
+                }}>{light ? '暗色' : '亮色'}</button>
+              </div>
+            </div>
+            {filtersOpen && <button aria-label="关闭筛选" className="sheet-scrim phone-only" onClick={() => showFilters(false)} />}
+            <div className="fig-filter-bar" data-open={filtersOpen}>
+              <button className="pill phone-only" onClick={() => showFilters(false)}>完成筛选</button>
               <div className="fig-type-pills" role="group" aria-label="内容类型筛选">
                 {(
                   [
@@ -2508,6 +2528,17 @@ export function Dashboard({
               </div>
 
               <div className="fig-filter-controls">
+                <select className="select" aria-label="分类筛选" value={filters.category}
+                  onChange={e => setFilters({...filters, category:e.target.value})}>
+                  <option value="">全部分类</option><option value="uncategorized">未分类</option>
+                  {categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
+                </select>
+                <select className="select" aria-label="优先级" value={filters.priority}
+                  onChange={e => { setTodayOverdueOnly(false); setFilters({...filters, priority:e.target.value as ItemFilters['priority']}) }}>
+                  <option value="all">全部优先级</option><option value="starred">星标</option><option value="planned">计划</option>
+                </select>
+                <input className="select" type="date" aria-label="日期筛选" value={filters.date}
+                  onChange={e => setFilters({...filters,date:e.target.value})} />
                 {filters.category && filters.trash === 'active' && (
                   <select
                     className="select fig-sort-select"
@@ -2562,7 +2593,7 @@ export function Dashboard({
                   {loading ? '…' : `${items.length} / ${viewTotal} 项`}
                 </span>
                 <button type="button" className="fig-filter-reset" onClick={() => resetFilters()}>
-                  重置筛选
+                  清除全部
                 </button>
               </div>
             )}
@@ -2582,9 +2613,16 @@ export function Dashboard({
             </div>
           )}
 
-          {error && <div className="notice notice-error" role="alert">{error}</div>}
+          {loading && !allItems.length && !error && <DelayedSkeleton />}
+          {queuedCount > 0 && <div role="status">{displayedSyncMessage}</div>}
+          {error && <div className="notice notice-error" role="alert">{error}
+            <button className="pill" onClick={() => {
+              setError('')
+              void refreshItems()
+              void refreshReferences().catch(err => setReferenceError(errorMessage(err)))
+            }}>重试</button></div>}
 
-          {!loading && !items.length && (
+          {!loading && !error && !items.length && (
             viewTotal === 0 ? (
               filters.trash === 'only' ? (
                 <EmptyState
@@ -2645,10 +2683,12 @@ export function Dashboard({
               {groups.map((group) => (
                 <section key={group.key} className="fig-group" data-group-key={group.key}>
                   <header className="fig-group-head">
-                    <h2>{group.label}</h2>
+                    <h2><button className="group-toggle" aria-expanded={!collapsed.includes(group.key)}
+                      onClick={() => collapse(prev => prev.includes(group.key) ? prev.filter(k => k !== group.key) : [...prev,group.key])}>
+                      {collapsed.includes(group.key) ? '▸' : '▾'} {group.label}</button></h2>
                     <span className="fig-group-count">{group.items.length}</span>
                   </header>
-                  {group.dateGroups ? (
+                  {!collapsed.includes(group.key) && (group.dateGroups ? (
                     <div className="fig-subgroups">
                       {group.dateGroups.map((dateGroup) => (
                         <section key={dateGroup.key} className="fig-subgroup">
@@ -2659,7 +2699,7 @@ export function Dashboard({
                         </section>
                       ))}
                     </div>
-                  ) : renderItems(group.items)}
+                  ) : renderItems(group.items))}
                 </section>
               ))}
             </div>
@@ -2670,8 +2710,42 @@ export function Dashboard({
 
       {/* Floating Bulk Action Pill Bar */}
       {selectionMode && (
-        <div className="fig-bulk-bar" role="toolbar" aria-label="批量操作">
+        <div className="fig-bulk-bar" data-more={bulkMore} role="toolbar" aria-label="批量操作">
           <span className="fig-bulk-count">已选 <strong>{selectedIds.size}</strong> 条</span>
+          <button className="btn phone-only bulk-main" onClick={() => showBulkMore(!bulkMore)}>{bulkMore ? '收起' : '更多'}</button>
+          {filters.trash === 'only' ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm bulk-main"
+                disabled={!selectedIds.size || bulkBusy}
+                onClick={() => void runBulkRestore()}
+              >
+                <AppIcon name="restore" size={14} />恢复
+              </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm bulk-main"
+                disabled={!selectedIds.size || bulkBusy}
+                onClick={() => void runBulk({ status: 'completed' }, '已批量完成')}
+              >
+                完成
+              </button>
+              <button
+                type="button"
+                className="btn btn-subtle btn-sm bulk-main"
+                disabled={!selectedIds.size || bulkBusy || !bulkCanSchedule}
+                onClick={(event) => {
+                  setBulkScheduleAnchor(event.currentTarget)
+                  setBulkScheduleOpen(true)
+                }}
+              >
+                <AppIcon name="calendar" size={14} />计划
+              </button>
+            </>
+          )}
+          <div className="bulk-extra">
           {bulkBusy && <span role="status">{bulkProgress}</span>}
           <button
             type="button"
@@ -2693,15 +2767,6 @@ export function Dashboard({
           )}
           <span className="fig-bulk-divider" aria-hidden="true" />
           {filters.trash === 'only' ? (
-            <>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={!selectedIds.size || bulkBusy}
-                onClick={() => void runBulkRestore()}
-              >
-                <AppIcon name="restore" size={14} />恢复
-              </button>
               <button
                 type="button"
                 className="btn btn-danger btn-sm"
@@ -2710,17 +2775,8 @@ export function Dashboard({
               >
                 彻底删除
               </button>
-            </>
           ) : (
             <>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={!selectedIds.size || bulkBusy}
-                onClick={() => void runBulk({ status: 'completed' }, '已批量完成')}
-              >
-                完成
-              </button>
               <button
                 type="button"
                 className="btn btn-subtle btn-sm"
@@ -2736,17 +2792,6 @@ export function Dashboard({
                 onClick={() => void runBulk({ isStarred: true }, '已批量加星标')}
               >
                 <AppIcon name="star" size={14} />星标
-              </button>
-              <button
-                type="button"
-                className="btn btn-subtle btn-sm"
-                disabled={!selectedIds.size || bulkBusy || !bulkCanSchedule}
-                onClick={(event) => {
-                  setBulkScheduleAnchor(event.currentTarget)
-                  setBulkScheduleOpen(true)
-                }}
-              >
-                <AppIcon name="calendar" size={14} />计划
               </button>
               <button
                 type="button"
@@ -2777,6 +2822,7 @@ export function Dashboard({
           >
             <AppIcon name="close" size={15} />
           </button>
+          </div>
         </div>
       )}
 

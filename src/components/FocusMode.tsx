@@ -86,6 +86,29 @@ export function FocusMode({
   const [navDir, setNavDir] = useState<'next' | 'prev'>('next')
   const [busy, setBusy] = useState(false)
 
+  const total = useRef(ordered.length)
+  const [processed, setProcessed] = useState(new Set<string>())
+  const [last, setLast] = useState<{ target: LibraryItem, changes: BulkItemChanges, counted: boolean } | null>(null)
+  const undo = useCallback(async () => {
+    if (!last || busy) return
+    setBusy(true)
+    try {
+      if (await onPatch(last.target, last.changes, '已撤销')) {
+        setActiveId(last.target.id)
+        if (last.counted) setProcessed(prev => {
+          const next = new Set(prev)
+          next.delete(last.target.id)
+          return next
+        })
+        setLast(null)
+      }
+    } finally { setBusy(false) }
+  }, [last, busy, onPatch])
+  const summary = <div className="round-summary">
+    本轮 {processed.size} / {total.current}
+    <button className="pill" disabled={!last || busy} onClick={() => void undo()}>撤销 Z</button>
+  </div>
+
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   const foundIndex = ordered.findIndex((entry) => entry.id === activeId)
@@ -151,6 +174,11 @@ export function FocusMode({
     setBusy(true)
     try {
       const success = await onPatch(target, changes, label)
+      if (success && (changes.status || changes.plannedFor)) {
+        const reverse = changes.status ? { status: target.status, plannedFor: target.plannedFor } : { plannedFor: target.plannedFor }
+        setLast({ target, changes: reverse, counted: !processed.has(target.id) })
+        setProcessed(prev => new Set(prev).add(target.id))
+      }
       if (success && advance && ordered.length > 1 && nextId && nextId !== target.id) {
         setNavDir('next')
         setActiveId(nextId)
@@ -159,7 +187,7 @@ export function FocusMode({
     } finally {
       setBusy(false)
     }
-  }, [activeIndex, busy, onPatch, ordered])
+  }, [activeIndex, busy, onPatch, ordered, processed])
 
   const deleteTarget = useCallback(async (target: LibraryItem): Promise<boolean> => {
     if (busy) return false
@@ -196,6 +224,11 @@ export function FocusMode({
 
     function onKeyDown(event: KeyboardEvent) {
       if (hasBlockingOverlay(rootRef.current)) return
+      if (event.key.toLowerCase() === 'z' && !isEditable(event.target) && !event.altKey) {
+        event.preventDefault()
+        void undo()
+        return
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
       if (event.key === 'Escape') {
@@ -254,7 +287,7 @@ export function FocusMode({
 
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [focusView, item, moveFrom, onClose, openTargetItem, patchTarget])
+  }, [undo, focusView, item, moveFrom, onClose, openTargetItem, patchTarget])
 
   if (!item) {
     return (
@@ -263,6 +296,7 @@ export function FocusMode({
           <div className="focus-empty-icon" aria-hidden="true">
             <AppIcon name="checkCircle" size={28} />
           </div>
+          {summary}
           <h2>当前筛选下已经处理完了</h2>
           <p>可以退出处理模式，换一组筛选条件继续。</p>
           <button type="button" className="btn btn-primary" onClick={onClose}>
@@ -322,6 +356,7 @@ export function FocusMode({
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '14px' }}>
+          {summary}
           <div className="focus-counter" aria-live="polite">
             {String(activeIndex + 1).padStart(counterDigits, '0')} / {String(ordered.length).padStart(counterDigits, '0')}
           </div>
@@ -381,8 +416,9 @@ export function FocusMode({
                     disabled={busy || active.status === 'completed'}
                     onClick={() => void patchTarget(active, { plannedFor: tomorrow }, '已移到明天处理', true)}
                   >
-                    明天
+                    稍后
                   </button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => openTargetItem(active)}>打开</button>
 
                   <button
                     type="button"
@@ -560,17 +596,9 @@ export function FocusMode({
                   {item.status === 'pending' ? '完成' : '恢复待处理'}
                 </button>
 
-                {(item.kind === 'link' || item.kind === 'image_group' || Boolean(cover)) && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-lg"
-                    disabled={busy}
-                    onClick={() => openTargetItem(item)}
-                  >
-                    <AppIcon name={item.kind === 'link' ? 'external' : 'image'} size={16} />
-                    {item.kind === 'link' ? '打开原网页' : '查看图片'}
-                  </button>
-                )}
+                <button className="btn btn-subtle btn-lg" disabled={busy || item.status === 'completed'}
+                  onClick={() => void patchTarget(item, { plannedFor: tomorrow }, '已移到明天处理', true)}>稍后</button>
+                <button className="btn btn-ghost btn-lg" onClick={() => openTargetItem(item)}>打开</button>
 
                 <button
                   type="button"
@@ -584,15 +612,7 @@ export function FocusMode({
               </div>
 
               <div className="focus-secondary-actions">
-                <button
-                  type="button"
-                  className={`btn btn-subtle btn-sm${item.plannedFor === tomorrow ? ' is-active' : ''}`}
-                  disabled={busy || item.status === 'completed'}
-                  onClick={() => void patchTarget(item, { plannedFor: tomorrow }, '已移到明天处理', true)}
-                >
-                  <AppIcon name="calendar" size={14} />
-                  移到明天
-                </button>
+
 
                 <button
                   type="button"
@@ -673,7 +693,7 @@ export function FocusMode({
         <span><kbd>←</kbd><kbd>→</kbd> 切换封面</span>
         <span><kbd>Space</kbd> 打开</span>
         <span><kbd>D</kbd> 完成</span>
-        <span><kbd>T</kbd> 明天</span>
+        <span><kbd>T</kbd> 稍后（明天）</span>
         <span><kbd>W</kbd> 下周</span>
         <span><kbd>S</kbd> 星标</span>
         <span><kbd>Esc</kbd> 退出</span>

@@ -546,7 +546,7 @@ function assertItemVersion(raw: Row, body?: Record<string, unknown> | FormData) 
   const expected = Number(rawVal)
   if (!Number.isFinite(expected)) return
   if (Number(raw.updated_at) !== expected) {
-    throw new ApiError(409, '云端条目已在其他设备更新，请选择保留云端或使用本机版本', { conflict: true })
+    throw new ApiError(409, '云端条目已在其他设备更新，请选择保留云端或使用本机版本', { conflict: true, cloudUpdatedAt: Number(raw.updated_at) })
   }
 }
 

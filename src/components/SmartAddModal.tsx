@@ -516,15 +516,22 @@ export function SmartAddModal({
               <AppIcon name={mode === 'link' ? 'link' : mode === 'image_group' ? 'image' : 'text'} size={12} />
               {modeLabel}
             </span>
-            {detectedUrl && (
-              <button
-                type="button"
-                className="btn btn-text btn-sm"
-                onClick={() => setForceText((value) => !value)}
-              >
-                {forceText ? '按网页链接保存' : '改为纯文本'}
-              </button>
-            )}
+            <details className="add-advanced"><summary>高级</summary>
+              {detectedUrl && (
+                <button
+                  type="button"
+                  className="btn btn-text btn-sm"
+                  onClick={() => setForceText((value) => !value)}
+                >
+                  {forceText ? '按网页链接保存' : '改为纯文本'}
+                </button>
+              )}
+              {mode === 'link' && detectedUrl && (
+                <button type="button" className="btn btn-text btn-sm" disabled={fetching}
+                  onClick={() => void fetchMetadata(detectedUrl, true)}>刷新网页信息</button>
+              )}
+              <span>{navigator.onLine ? '保存后同步' : '离线待同步'}</span>
+            </details>
             {!dragOver && fetching && mode === 'link' && (
               <span className="smart-add-ai-hint" role="status">
                 <span className="spinner" style={{ width: 11, height: 11, borderWidth: 1.5 }} aria-hidden="true" />
@@ -570,15 +577,6 @@ export function SmartAddModal({
               />
               <div className="smart-add-link-sub">
                 <span className="smart-add-host">{hostOf(normalizedUrl || detectedUrl)}</span>
-                <button
-                  type="button"
-                  className="btn btn-text btn-sm"
-                  disabled={fetching}
-                  onClick={() => void fetchMetadata(detectedUrl, true)}
-                >
-                  <AppIcon name="sync" size={12} />
-                  {fetching ? '获取中…' : '刷新信息'}
-                </button>
                 {fetchHint && <span className="field-hint">{fetchHint}</span>}
               </div>
             </div>

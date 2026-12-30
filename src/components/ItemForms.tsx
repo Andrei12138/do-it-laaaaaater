@@ -460,6 +460,12 @@ export function EditItemForm({
   const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
+  const [cloudTime, setCloudTime] = useState<number>()
+  function showConflict(error: unknown) {
+    if (!isConflictError(error)) return
+    setCloudTime(((error as ApiRequestError).details as {cloudUpdatedAt?: number}).cloudUpdatedAt)
+    setConflict(true)
+  }
   const [reloading, setReloading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [draftReady, setDraftReady] = useState(false)
@@ -566,9 +572,7 @@ export function EditItemForm({
       await discardDraft(draftKey)
       onSaved(updated)
     } catch (requestError) {
-      if (isConflictError(requestError)) {
-        setConflict(true)
-      }
+      showConflict(requestError)
       setError(errorMessage(requestError))
     } finally {
       setSaving(false)
@@ -597,7 +601,7 @@ export function EditItemForm({
       )
       setItem(updated)
     } catch (requestError) {
-      if (isConflictError(requestError)) setConflict(true)
+      showConflict(requestError)
       setError(errorMessage(requestError))
     }
   }
@@ -613,7 +617,7 @@ export function EditItemForm({
       })
       setItem(updated)
     } catch (requestError) {
-      if (isConflictError(requestError)) setConflict(true)
+      showConflict(requestError)
       setError(errorMessage(requestError))
     }
   }
@@ -625,6 +629,7 @@ export function EditItemForm({
           <div>{error}</div>
           {conflict && (
             <div className="conflict-actions">
+              <span>本地版本 {new Date(item.updatedAt).toLocaleString()} · 云端 {cloudTime ? new Date(cloudTime).toLocaleString() : '时间未知'}</span>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"

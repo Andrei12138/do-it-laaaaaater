@@ -1,3 +1,4 @@
+import { DelayedSkeleton, Segment } from '../Segments'
 import { Fragment, useMemo } from 'react'
 import { groupArchivesByDate } from '../../blog-api'
 import type { BlogArchiveItem, BlogProfile } from '../../blog-types'
@@ -6,6 +7,8 @@ import { AppIcon } from '../AppIcon'
 export interface BlogArchivesViewProps {
   items: BlogArchiveItem[]
   loading: boolean
+  error: string
+  retry: () => void
   profile: BlogProfile
   onBack: () => void
   onOpenArticle: (shortId: string) => void
@@ -24,7 +27,7 @@ function getMiniCollageClass(count: number): string {
 
 export function BlogArchivesView({
   items,
-  loading,
+  loading, error, retry,
   profile,
   onBack,
   onOpenArticle,
@@ -155,7 +158,15 @@ export function BlogArchivesView({
     )
   }
 
-  let previousYear: number | null = null
+  const months = useMemo(() => {
+    const map = new Map<string, typeof groups>()
+    for (const day of groups) {
+      const key = day.year + '-' + day.monthLabel
+      if (!map.has(key)) map.set(key, [])
+      map.get(key)!.push(day)
+    }
+    return Array.from(map)
+  }, [groups])
 
   return (
     <section aria-label={`${ownerName}的个人相册`}>
@@ -170,14 +181,8 @@ export function BlogArchivesView({
         </div>
       </div>
 
-      {loading && items.length === 0 ? (
-        <div className="blog-empty">
-          <div className="blog-empty-icon">
-            <AppIcon name="album" size={22} />
-          </div>
-          <p className="blog-empty-title">正在整理相册时间轴…</p>
-        </div>
-      ) : items.length === 0 ? (
+      {error && <div className="blog-empty" role="alert">{error} <button className="blog-btn" onClick={retry}>重试</button></div>}
+      {loading && !items.length ? <DelayedSkeleton /> : error && !items.length ? null : items.length === 0 ? (
         <div className="blog-empty">
           <div className="blog-empty-icon">
             <AppIcon name="album" size={22} />
@@ -187,13 +192,19 @@ export function BlogArchivesView({
         </div>
       ) : (
         <>
+          <nav className="archive-nav" aria-label="年份与月份">
+            {months.map(([key, days],i) => <Fragment key={key}>
+              {months[i-1]?.[1][0].year !== days[0].year &&
+                <a href={'#month-' + key}><strong>{days[0].year}年</strong></a>}
+              <a href={'#month-' + key}>{days[0].monthLabel}</a>
+            </Fragment>)}
+          </nav>
           <div className="blog-archives-list">
-            {groups.map((group) => {
-              const showYearHeading = group.year !== previousYear
-              previousYear = group.year
-              return (
-                <Fragment key={group.key}>
-                  {showYearHeading && <h2 className="blog-archive-year">{group.year}年</h2>}
+            {months.map(([key, days]) => (
+              <section key={key} id={'month-' + key} className="archive-month">
+                <h2>{days[0].year}年 {days[0].monthLabel}</h2>
+                <Segment estimate={days.reduce((sum,day) => sum + day.items.length * 108,0)}>
+                  {() => days.map(group => <Fragment key={group.key}>
                   {group.items.map((item, itemIdx) => (
                     <div key={item.id} className="blog-archive-row">
                       <div className="blog-archive-date">
@@ -216,9 +227,10 @@ export function BlogArchivesView({
                       {renderArchiveItem(item)}
                     </div>
                   ))}
-                </Fragment>
-              )
-            })}
+                  </Fragment>)}
+                </Segment>
+              </section>
+            ))}
           </div>
 
           <div className="blog-load-more">

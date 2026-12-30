@@ -31,7 +31,7 @@
 .blog-root .blog-p2-music-pill {width:292px;height:56px;overflow:hidden;padding:5px 6px;gap:7px}
 .pill-progress {position:absolute;inset:auto 16px 0;height:2px;transform-origin:left;background:var(--accent-text,var(--blog-link))}
 .blog-root .blog-p2-music-disc:not(.is-large) {width:44px;height:44px;border:2px solid transparent;background-clip:padding-box}
-.blog-root :is(.blog-p2-music-disc,.blog-rail-music-disc) {background:var(--groove);animation-duration:24s}
+.blog-root :is(.blog-p2-music-disc,.blog-rail-music-disc) {background:var(--groove);animation:none}
 .blog-root .blog-rail-music-disc {width:82px;height:82px;box-shadow:0 7px 27px rgba(var(--blog-link-rgb),.29)}
 .blog-root .blog-rail-music-disc img {width:72%;height:72%;border-radius:50%}
 .blog-root .blog-p2-music-disc img {width:82%;height:82%;border-radius:50%}
@@ -67,6 +67,17 @@
 .blog-p2-music-card-cover > *, .blog-immersion-artwork img {border-radius:inherit}
 .sleeve-back,.sleeve-front {position:absolute;object-fit:cover}
 .sleeve-front {animation:cover-enter .55s ease-out}
+/* Keep the hit area fixed while the record turns. */
+.blog-root :is(.blog-p2-music-disc,.blog-rail-music-disc) > :is(img,svg) {
+  animation:label-spin 24s linear infinite paused;
+}
+.blog-root :is(.blog-p2-music-disc,.blog-rail-music-disc) > .sleeve-front {
+  animation:label-spin 24s linear infinite paused,cover-enter .55s ease-out;
+}
+.blog-root :is(.blog-p2-music-disc,.blog-rail-music-disc).is-playing > :is(img,svg) {
+  animation-play-state:running;
+}
+@keyframes label-spin {to {rotate:360deg}}
 @keyframes cover-enter {from {opacity:0}}
 .blog-immersion-stage .blog-immersion-bg-layer {animation:none}
 .blog-immersion-stage .blog-ambient-layer.is-active {background:transparent;opacity:.65}
@@ -99,7 +110,7 @@
   .blog-tuner-panel[data-expanded=false] .blog-tuner-body {display:none}
 }
 @media(prefers-reduced-motion:reduce) {
-  .blog-root :is(.blog-p2-music-disc,.blog-rail-music-disc,.blog-p2-music-drawer),.sleeve-front {animation:none!important}
+  .blog-root :is(.blog-p2-music-disc,.blog-rail-music-disc) > *, .blog-root .blog-p2-music-drawer,.sleeve-front {animation:none!important}
 }
 
 .blog-root .blog-p2-music-pill button {min-width:44px;min-height:44px}
@@ -107,5 +118,47 @@
 .blog-immersion-stage .blog-immersion-playlist-panel {overflow-y:auto}
 .blog-immersion-stage .blog-immersion-playlist-item {flex-shrink:0}
 .blog-root .blog-p2-lrc-box {position:relative}
+.blog-p2-music-drawer .listening-options {padding:8px 16px}
+.blog-p2-music-drawer .resume-lyrics {align-self:center;flex-shrink:0}
+.blog-immersion-stage .blog-immersion-track-info {text-align:center}
+.blog-immersion-stage .blog-immersion-topbar .listening-options {order:3}
+.blog-immersion-stage .blog-immersion-top-actions {order:4}
+@media(max-width:768px){
+  .blog-immersion-stage .blog-immersion-top-actions {order:2}
+  .blog-immersion-stage .blog-immersion-topbar .listening-options {margin-inline:auto}
+}
 .blog-immersion-stage .blog-immersion-artwork:has(>svg):before {translate:0}
 .blog-root .blog-p2-music-pill .blog-p2-music-pill-body {flex:1;min-width:44px}
+
+.blog-root :is(.blog-p2-equip-grid,.blog-p2-labs-grid,.blog-p2-friends-grid) {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,238px),1fr));gap:16px;
+}
+.blog-root :is(.blog-p2-equip-card,.blog-p2-lab-card,.blog-p2-friend-card) {
+  background:var(--blog-surface);border:1px solid var(--blog-divider);border-radius:16px;overflow:hidden;min-width:0;
+}
+.blog-root :is(.blog-p2-equip-thumb,.blog-p2-lab-icon) {
+  width:100%;height:auto;aspect-ratio:16/10;display:grid;place-items:center;
+  background:radial-gradient(ellipse at 50% 36%,#30333b,#0d0f12 88%);overflow:hidden;
+}
+.blog-root .blog-p2-equip-thumb img {width:100%;height:100%;object-fit:contain;min-height:0;padding:10px}
+.blog-root .blog-p2-lab-head {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.blog-root .blog-p2-lab-icon img {width:100%;height:100%;object-fit:cover;min-height:0}
+.tech-labels,.friend-tools,.blog-root .blog-p2-section-bar .blog-filter-chips,.archive-nav {
+  display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;align-items:center;
+}
+.tech-labels {flex-wrap:wrap}
+.tech-labels span,.blog-root .blog-p2-tag-pill,.archive-nav a {
+  border-radius:12px;background:var(--blog-surface-subtle);color:var(--blog-text-secondary);font-size:12px;padding:4px 9px;white-space:nowrap;
+}
+.friend-tools {margin:10px 0 18px}
+.friend-tools input {flex:1;min-width:0}
+.blog-root .blog-p2-friend-avatar {width:46px;height:46px;flex:0 0 46px}
+.blog-root .blog-p2-friend-desc {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5;height:3em}
+.archive-nav {padding:12px}
+.archive-month {border-left:1px solid var(--blog-divider);margin-left:18px;padding-left:16px;scroll-margin-top:92px}
+.archive-month h2 {font-size:16px;position:sticky;top:52px;background:var(--blog-surface);padding:12px;z-index:2}
+.archive-month .blog-archive-row {margin-block:12px}
+@media(max-width:640px){
+  .archive-month {margin-left:4px;padding-left:6px}
+  .archive-month .blog-archive-date {width:46px;flex:0 0 46px}
+}

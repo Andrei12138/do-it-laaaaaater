@@ -1,3 +1,4 @@
+import { DelayedSkeleton } from '../Segments'
 import { sectionRequests, validCategory } from '../../blog-section'
 import {
   useCallback,
@@ -60,8 +61,8 @@ interface ReplyTarget {
   replyToName: string
 }
 
-const EQUIP_TAG_SUGGESTIONS = ['主力', '推荐', '便携', '服役中'] as const
-const LAB_TAG_SUGGESTIONS = ['在线', '开源', '实验', '原型'] as const
+const EQUIP_TAG_SUGGESTIONS = ['在用', '已退役', '推荐'] as const
+const LAB_TAG_SUGGESTIONS = ['开发中', '可体验', '已完成', '已归档'] as const
 
 function renderCommentText(text: string): ReactNode {
   if (!text || !text.includes(':')) return text
@@ -1181,7 +1182,7 @@ function CatalogEditorModal({
     setBlogTheme(detectBlogTheme())
     setTitle(editingItem?.title || '')
     setCategory(editingItem?.category || (isEquip ? '硬件主力' : 'Web 实验'))
-    setTag(editingItem?.tag || (isEquip ? '主力' : '在线'))
+    setTag(editingItem?.tag || (isEquip ? '在用' : '开发中'))
     setSubtitle(editingItem?.subtitle || '')
     setDescription(editingItem?.description || '')
     setLinkUrl(editingItem?.linkUrl || '')
@@ -1374,7 +1375,7 @@ function CatalogEditorModal({
                   className="blog-input"
                   value={tag}
                   onChange={(e) => setTag(e.target.value)}
-                  placeholder={isEquip ? '主力 / 推荐' : '在线 / 开源 / 实验'}
+                  placeholder={isEquip ? '在用 / 已退役 / 推荐' : '开发中 / 可体验 / 已完成 / 已归档'}
                 />
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {tagSuggestions.map((preset) => (
@@ -1909,14 +1910,23 @@ export function BlogPagesView({
     return renderArticleMarkdown(aboutPage.content)
   }, [section, aboutPage?.content])
 
-  const discoveredCategories = useMemo(() => {
-    const seen = new Set<string>()
+  const [nameQuery, setNameQuery] = useState('')
+  const [recent, setRecent] = useState(false)
+  const [failedAvatars, setFailedAvatars] = useState(new Set<string>())
+  const visibleFriends = useMemo(() => {
+    const matches = friends.filter(friend => friend.name.toLowerCase().includes(nameQuery.trim().toLowerCase()))
+    return recent ? matches.sort((a,b) => b.createdAt - a.createdAt) : matches
+  }, [friends, nameQuery, recent])
+
+  const categoryCounts = useMemo(() => {
+    const seen = new Map<string,number>()
     for (const item of catalogItems) {
       const cat = (item.category || '').trim()
-      if (cat) seen.add(cat)
+      if (cat) seen.set(cat, (seen.get(cat) ?? 0) + 1)
     }
-    return Array.from(seen)
+    return seen
   }, [catalogItems])
+  const discoveredCategories = Array.from(categoryCounts.keys())
 
   const filteredCatalogItems = useMemo(() => {
     if (activeCategory === 'all') return catalogItems
@@ -1963,6 +1973,7 @@ export function BlogPagesView({
   }
 
   const handleShuffleFriends = () => {
+    setRecent(false)
     setFriends((prev) => shuffleArray(prev))
   }
 
@@ -2040,9 +2051,7 @@ export function BlogPagesView({
 
       <div className="blog-p2-page">
         {loading ? (
-          <div className="blog-empty">
-            <span className="blog-field-hint">正在加载 {pageTitle}…</span>
-          </div>
+          <DelayedSkeleton />
         ) : loadError ? (
           <div className="blog-empty">
             <div className="blog-empty-icon">
@@ -2162,7 +2171,7 @@ export function BlogPagesView({
                     全部 {catalogItems.length}
                   </button>
                   {discoveredCategories.map((cat) => {
-                    const count = catalogItems.filter((i) => (i.category || '').trim() === cat).length
+                    const count = categoryCounts.get(cat)
                     return (
                       <button
                         key={cat}
@@ -2291,7 +2300,7 @@ export function BlogPagesView({
               </span>
             </div>
 
-            {discoveredCategories.length > 1 && (
+            {discoveredCategories.length > 0 && (
               <div className="blog-p2-section-bar">
                 <div className="blog-filter-chips">
                   <button
@@ -2299,7 +2308,7 @@ export function BlogPagesView({
                     className={`blog-filter-chip${activeCategory === 'all' ? ' is-active' : ''}`}
                     onClick={() => setActiveCategory('all')}
                   >
-                    全部
+                    全部 {catalogItems.length}
                   </button>
                   {discoveredCategories.map((cat) => (
                     <button
@@ -2308,7 +2317,7 @@ export function BlogPagesView({
                       className={`blog-filter-chip${activeCategory === cat ? ' is-active' : ''}`}
                       onClick={() => setActiveCategory(cat)}
                     >
-                      {cat}
+                      {cat} {categoryCounts.get(cat)}
                     </button>
                   ))}
                 </div>
@@ -2358,7 +2367,8 @@ export function BlogPagesView({
                             {item.tag && <span className="blog-p2-tag-pill">{item.tag}</span>}
                           </div>
                           {item.subtitle && (
-                            <div className="blog-p2-card-spec">{item.subtitle}</div>
+                            <div className="tech-labels">{item.subtitle.split(/[·,，、+]/).map((tech,i) =>
+                              tech.trim() && <span key={i}>{tech.trim()}</span>)}</div>
                           )}
                         </div>
                       </div>
@@ -2423,11 +2433,16 @@ export function BlogPagesView({
                   onClick={handleShuffleFriends}
                 >
                   <AppIcon name="shuffle" size={14} />
-                  <span>随机换序</span>
+                  <span>随机换一批</span>
                 </button>
               )}
             </div>
 
+            <div className="friend-tools">
+              <input className="blog-input" type="search" placeholder="搜索友链名称" value={nameQuery} onChange={e => setNameQuery(e.target.value)} />
+              <button className="blog-filter-chip" aria-pressed={recent} onClick={() => setRecent(!recent)}>{recent ? '恢复原序' : '最近添加'}</button>
+            </div>
+            {friends.length > 0 && !visibleFriends.length && <p>没有匹配的友链</p>}
             {friends.length === 0 ? (
               <div className="blog-empty">
                 <div className="blog-empty-icon">
@@ -2450,7 +2465,7 @@ export function BlogPagesView({
               </div>
             ) : (
               <div className="blog-p2-friends-grid">
-                {friends.map((friend) => {
+                {visibleFriends.map((friend) => {
                   const safeUrl = getSafeExternalUrl(friend.url) || '#'
                   return (
                     <div key={friend.id} className="blog-p2-friend-card-wrap">
@@ -2461,8 +2476,8 @@ export function BlogPagesView({
                         className="blog-p2-friend-card"
                       >
                         <div className="blog-p2-friend-avatar">
-                          {friend.avatarUrl ? (
-                            <img src={friend.avatarUrl} alt={friend.name} loading="lazy" />
+                          {friend.avatarUrl && !failedAvatars.has(friend.avatarUrl) ? (
+                            <img onError={() => setFailedAvatars(prev => new Set(prev).add(friend.avatarUrl!))} src={friend.avatarUrl} alt={friend.name} loading="lazy" />
                           ) : (
                             getMonogram(friend.name, '友')
                           )}

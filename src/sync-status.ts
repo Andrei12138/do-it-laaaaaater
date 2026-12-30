@@ -57,6 +57,10 @@ export function resetSyncStatus() {
   publish({ ...snapshot, phase: 'idle', message: '' })
 }
 
+export function currentSyncPhase() {
+  return snapshot.phase
+}
+
 export function useSyncStatus() {
   return useSyncExternalStore(
     (listener) => {
