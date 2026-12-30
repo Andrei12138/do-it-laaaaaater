@@ -142,6 +142,9 @@
   width:100%;height:auto;aspect-ratio:16/10;display:grid;place-items:center;
   background:radial-gradient(ellipse at 50% 36%,#30333b,#0d0f12 88%);overflow:hidden;
 }
+.blog-root[data-blog-theme=light] :is(.blog-p2-equip-thumb,.blog-p2-lab-icon) {
+  background:radial-gradient(ellipse at 50% 36%,var(--blog-surface),var(--blog-surface-subtle) 88%);
+}
 .blog-root .blog-p2-equip-thumb img {width:100%;height:100%;object-fit:contain;min-height:0;padding:10px}
 .blog-root .blog-p2-lab-head {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 .blog-root .blog-p2-lab-icon img {width:100%;height:100%;object-fit:cover;min-height:0}

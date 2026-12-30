@@ -245,7 +245,7 @@ export function CoverFlowView({
       const { x, y, scale, rotateY, opacity, shade, zIndex } = computeCardVisuals(delta, cardW, width, compact)
       el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)}) rotateY(${rotateY.toFixed(2)}deg)`
       const distance = Math.min(1, Math.abs(delta))
-      el.style.filter = 'saturate(' + (1 - .55 * distance) + ') brightness(' + (1 - .33 * distance) + ')'
+      el.style.setProperty('--cf-distance', distance.toFixed(3))
       el.style.opacity = opacity.toFixed(3)
       el.style.zIndex = String(zIndex)
       el.style.setProperty('--cf-shade', shade.toFixed(3))
