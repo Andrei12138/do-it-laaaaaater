@@ -1,3 +1,5 @@
+import { authenticateToken, manageTokens, type Owner } from './tokens'
+import { handleMcp } from './mcp'
 import { bulkLimit } from '../src/bulk'
 import { generateAiPosterCover, listAiModels, maskApiKey } from './ai-cover'
 import {
@@ -624,6 +626,12 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   const path = url.pathname
   const method = request.method.toUpperCase()
 
+  if (path === '/api/mcp') {
+    return handleMcp(request, env, ctx, (inner, actor) => handleBusiness(inner, env, ctx, actor))
+  }
+  if (request.headers.has('authorization') && (path.startsWith('/api/auth') || path.startsWith('/api/tokens'))) {
+    throw new ApiError(403, '仅限浏览器登录会话')
+  }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     const origin = request.headers.get('origin')
     if (origin) {
@@ -637,11 +645,19 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     }
   }
 
+  if (path.startsWith('/api/tokens')) {
+    const owner = await requireUser(env, request)
+    return json(await manageTokens(request, env, owner.id), method === 'POST' ? 201 : 200)
+  }
+  const actor = request.headers.has('authorization') ? await authenticateToken(request, env, ctx) : undefined
+
   if (path === '/api/health' && method === 'GET') {
     return json({ ok: true })
   }
 
   // --- AUTH ---
+  if (actor) return handleBusiness(request, env, ctx, actor)
+
   if (path === '/api/auth/status' && method === 'GET') {
     const [countRes, user] = await Promise.all([
       env.DB.prepare('SELECT COUNT(*) AS count FROM users').first<Row>(),
@@ -733,12 +749,26 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     return json({ ok: true }, 200, { 'set-cookie': cookie })
   }
 
+  return handleBusiness(request, env, ctx)
+}
+
+async function handleBusiness(request: Request, env: Env, ctx: ExecutionContext, actor?: Owner) {
+  const url = new URL(request.url)
+  const path = url.pathname
+  const method = request.method
+  if (actor && ((method === 'DELETE' && !/^\/api\/items\/[^/]+$/.test(path)) ||
+    (method === 'POST' && ['/api/backup/clear', '/api/blog/media/gc', '/api/items/bulk'].includes(path)))) {
+    const body = await readJson(request.clone() as Request)
+    const safe = (path === '/api/blog/media/gc' && body.dryRun === true) ||
+      (path === '/api/items/bulk' && body.permanentDelete !== true)
+    if (!safe && body.confirmed !== true) throw new ApiError(400, '不可逆操作需要 confirmed: true')
+  }
   if (path === '/api/blog' || path.startsWith('/api/blog/')) {
-    return handleBlogApi(request, env, ctx)
+    return handleBlogApi(request, env, ctx, actor)
   }
 
   // All routes below require authentication
-  const user = await requireUser(env, request)
+  const user = actor ?? await requireUser(env, request)
 
   // --- METADATA ---
   if (path === '/api/metadata' && method === 'POST') {
@@ -841,6 +871,9 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     ).bind(user.id).first<Row>()
     const apiUrl = String(body.apiUrl || '').trim() || (prefs?.ai_image_api_url ? String(prefs.ai_image_api_url) : '')
     const apiKey = String(body.apiKey || '').trim() || (prefs?.ai_image_api_key ? String(prefs.ai_image_api_key) : '')
+    if (actor && apiUrl !== prefs?.ai_image_api_url && !String(body.apiKey || '').trim()) {
+      throw new ApiError(400, '更换地址需要提供对应的 API Key')
+    }
     const models = await listAiModels(apiUrl, apiKey)
     return json({ models })
   }
@@ -883,6 +916,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       aiImageApiKey = String(body.aiImageApiKey).trim().slice(0, 500)
     }
 
+    if (actor && aiImageApiUrl !== current?.ai_image_api_url && current?.ai_image_api_key &&
+      aiImageApiKey && !String(body.aiImageApiKey || '').trim()) {
+      throw new ApiError(400, '更换地址需要提供或清除 API Key')
+    }
     const aiImageModel = hasOwn(body, 'aiImageModel')
       ? String(body.aiImageModel || '').trim().slice(0, 120) || null
       : (current?.ai_image_model ? String(current.ai_image_model) : null)
@@ -1115,8 +1152,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
     const title = requiredTitle(body.title)
     const createdAt = clientCreatedAt(body.createdAt)
     await env.DB.prepare(
-      "INSERT INTO items (id, user_id, kind, title, url, normalized_url, status, category_id, created_at, updated_at, completed_at) VALUES (?, ?, 'text', ?, NULL, NULL, 'pending', ?, ?, ?, NULL)"
-    ).bind(itemId, user.id, title, categoryId, createdAt, createdAt).run()
+      "INSERT INTO items (id, user_id, kind, title, url, normalized_url, status, category_id, created_at, updated_at, completed_at, is_starred, planned_for) VALUES (?, ?, 'text', ?, NULL, NULL, 'pending', ?, ?, ?, NULL, ?, ?)"
+    ).bind(itemId, user.id, title, categoryId, createdAt, createdAt, Number(body.isStarred === true), validPlannedFor(body.plannedFor)).run()
     return json(await getItem(env, user.id, itemId), 201)
   }
 
@@ -1205,8 +1242,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
 
       await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO items (id, user_id, kind, title, url, normalized_url, status, category_id, created_at, updated_at, completed_at) VALUES (?, ?, 'link', ?, ?, ?, 'pending', ?, ?, ?, NULL)"
-        ).bind(itemId, user.id, title, normalizedUrl, normalizedUrl, categoryId, createdAt, createdAt),
+          "INSERT INTO items (id, user_id, kind, title, url, normalized_url, status, category_id, created_at, updated_at, completed_at, is_starred, planned_for) VALUES (?, ?, 'link', ?, ?, ?, 'pending', ?, ?, ?, NULL, ?, ?)"
+        ).bind(itemId, user.id, title, normalizedUrl, normalizedUrl, categoryId, createdAt, createdAt, Number(form.get('isStarred') === 'true'), validPlannedFor(form.get('plannedFor'))),
         ...uploaded.map((asset) => insertAssetStatement(env, asset))
       ])
     } catch (error) {

@@ -807,9 +807,9 @@ async function resolveCurrentUser(env: Env, request: Request): Promise<{ id: str
   return { id: String(row.id), email: String(row.email) }
 }
 
-async function resolveAuth(env: Env, request: Request): Promise<AuthContext> {
+async function resolveAuth(env: Env, request: Request, actor?: AuthContext['currentUser']): Promise<AuthContext> {
   const [user, ownerRow] = await Promise.all([
-    resolveCurrentUser(env, request),
+    actor ?? resolveCurrentUser(env, request),
     env.DB.prepare('SELECT id, email FROM users ORDER BY created_at ASC LIMIT 1').first<Row>()
   ])
   const owner = ownerRow ? { id: String(ownerRow.id), email: String(ownerRow.email) } : null
@@ -1492,7 +1492,7 @@ export interface BlogMediaGcResult {
 export async function runBlogMediaGc(
   env: Env,
   ownerId: string,
-  options?: { minAgeMs?: number; includeLegacyMemo?: boolean }
+  options?: { minAgeMs?: number; includeLegacyMemo?: boolean; dryRun?: boolean }
 ): Promise<BlogMediaGcResult> {
   const minAgeMs =
     options?.minAgeMs !== undefined ? Math.max(0, Number(options.minAgeMs) || 0) : DEFAULT_GC_MIN_AGE_MS
@@ -1523,13 +1523,15 @@ export async function runBlogMediaGc(
       if (row.thumb_key) r2Keys.push(String(row.thumb_key))
     }
 
-    for (const batch of chunkIds(orphanIds)) {
-      const ph = batch.map(() => '?').join(',')
-      await env.DB.prepare(`DELETE FROM blog_media WHERE user_id = ? AND id IN (${ph})`)
-        .bind(ownerId, ...batch)
-        .run()
+    if (!options?.dryRun) {
+      for (const batch of chunkIds(orphanIds)) {
+        const ph = batch.map(() => '?').join(',')
+        await env.DB.prepare(`DELETE FROM blog_media WHERE user_id = ? AND id IN (${ph})`)
+          .bind(ownerId, ...batch)
+          .run()
+      }
+      await deleteR2Keys(env, r2Keys)
     }
-    await deleteR2Keys(env, r2Keys)
     deletedCount = orphanIds.length
   }
 
@@ -1564,7 +1566,7 @@ export async function runBlogMediaGc(
     legacyMemoFreedBytes =
       memoAssetsRes.results.reduce((sum, r) => sum + Number(r.size || 0), 0) + sceneBytes
 
-    await env.DB.batch([
+    if (!options?.dryRun) await env.DB.batch([
       env.DB.prepare('DELETE FROM memo_assets WHERE user_id = ?').bind(ownerId),
       env.DB.prepare('DELETE FROM memo_canvas WHERE user_id = ?').bind(ownerId)
     ])
@@ -1574,7 +1576,7 @@ export async function runBlogMediaGc(
       defaultSceneKey,
       ...(extraSceneKey ? [extraSceneKey] : [])
     ]
-    await deleteR2Keys(env, memoKeys)
+    if (!options?.dryRun) await deleteR2Keys(env, memoKeys)
   }
 
   return {
@@ -2061,16 +2063,18 @@ async function loadBlogRailSummary(
 export async function handleBlogApi(
   request: Request,
   env: Env,
-  ctx: ExecutionContext
+  ctx: ExecutionContext,
+  actor?: AuthContext['currentUser']
 ): Promise<Response> {
-  const response = await handleBlogApiInner(request, env, ctx)
+  const response = await handleBlogApiInner(request, env, ctx, actor)
   return applyGlobalSecurityHeaders(response)
 }
 
 async function handleBlogApiInner(
   request: Request,
   env: Env,
-  ctx: ExecutionContext
+  ctx: ExecutionContext,
+  actor?: AuthContext['currentUser']
 ): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname
@@ -2102,12 +2106,12 @@ async function handleBlogApiInner(
     let cacheControl = 'private, no-store'
 
     if (scope.kind === 'private') {
-      const mediaAuth = await resolveAuth(env, request)
+      const mediaAuth = await resolveAuth(env, request, actor)
       if (!mediaAuth.isOwner) {
         throw new ApiError(404, '媒体文件不存在')
       }
     } else if (scope.kind === 'password') {
-      const mediaAuth = await resolveAuth(env, request)
+      const mediaAuth = await resolveAuth(env, request, actor)
       if (!mediaAuth.isOwner) {
         const unlockedChecks = await Promise.all(
           scope.passwordPosts.map((post) => isPostUnlocked(request, post, false))
@@ -2216,7 +2220,7 @@ async function handleBlogApiInner(
     return mediaResponse
   }
 
-  const auth = await resolveAuth(env, request)
+  const auth = await resolveAuth(env, request, actor)
 
   // 1. GET /api/blog/bootstrap (public; supports ?full=1 zero-waterfall bundle)
   if (path === '/api/blog/bootstrap' && method === 'GET') {
@@ -3061,9 +3065,10 @@ async function handleBlogApiInner(
     const includeLegacyMemo = Boolean(body.includeLegacyMemo)
     const stats = await runBlogMediaGc(env, owner.id, {
       minAgeMs: includeRecent ? 0 : DEFAULT_GC_MIN_AGE_MS,
+      dryRun: body.dryRun === true,
       includeLegacyMemo
     })
-    return json(stats)
+    return json(body.dryRun === true ? { dryRun: true, wouldDelete: stats } : stats)
   }
 
   // 11b. POST /api/blog/media (owner: supports multi-image batch AND single-file audio/video/image/lyric)

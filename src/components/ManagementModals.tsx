@@ -1,3 +1,4 @@
+import { AgentAccess } from './AgentAccess'
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { api, errorMessage, jsonRequest } from '../api'
 import { requestPwaInstall, usePwaInstall } from '../pwa'
@@ -436,6 +437,8 @@ export function AccountManager({
             </button>
           </div>
         </section>
+
+        <AgentAccess />
 
         <form className="fig-card account-section ai-cover-settings stack" aria-label="AI 封面生成（生图 API）" onSubmit={saveAiCoverSettings}>
           <div className="account-section-heading ai-cover-settings-heading">
